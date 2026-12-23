@@ -32,19 +32,34 @@ pub fn flag(value: &str) -> Option<bool> {
     }
 }
 
-/// The last `Enabled` line: its index and value (without a comment), if any.
-fn enabled_line(lines: &[&str]) -> Option<(usize, String)> {
+/// VODKA's settings that act on the keys and the mouse apart from `Enabled`: players had dead clicks
+/// and a dead E until these were off too (#193, #199, #246). Only a line that is there and on is
+/// changed: an older VODKA may not know the name, and stops on a line it can't read.
+const EXTRAS: [&str; 4] = ["NativeActions", "KeyboardDriving", "WheelWeaponSwitch", "AutoPadLayout"];
+
+/// The last line of `key` (VODKA takes the last): its index and value (without a comment), if any.
+fn last_line(lines: &[&str], key: &str) -> Option<(usize, String)> {
     lines.iter().enumerate().rev().find_map(|(i, l)| {
         let code = l.split('#').next().unwrap_or("").trim();
         let (k, v) = code.split_once('=')?;
-        k.trim().eq_ignore_ascii_case("Enabled").then(|| (i, String::from(v.trim())))
+        k.trim().eq_ignore_ascii_case(key).then(|| (i, String::from(v.trim())))
     })
 }
 
-/// Whether VODKA's own keyboard mode is on in this file (it is unless a line says otherwise).
+/// The extra settings that are on: line and name.
+fn extras_on(lines: &[&str]) -> Vec<(usize, &'static str)> {
+    EXTRAS.iter().filter_map(|&key| last_line(lines, key).filter(|(_, v)| flag(v) == Some(true)).map(|(i, _)| (i, key))).collect()
+}
+
+fn enabled_on(lines: &[&str]) -> bool {
+    last_line(lines, "Enabled").is_none_or(|(_, v)| flag(&v) != Some(false))
+}
+
+/// Whether VODKA's own keyboard mode is on in this file (it is unless a line says otherwise), or
+/// one of the settings that go with it.
 pub fn mode_on(text: &str) -> bool {
     let lines: Vec<&str> = text.trim_start_matches('\u{FEFF}').lines().collect();
-    enabled_line(&lines).is_none_or(|(_, v)| flag(&v) != Some(false))
+    enabled_on(&lines) || !extras_on(&lines).is_empty()
 }
 
 /// The file with VODKA's own keyboard mode off; `None` when it is off already.
@@ -56,8 +71,13 @@ pub fn switch_off(text: &str) -> Option<String> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text[bom.len()..].lines().map(String::from).collect();
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-    match enabled_line(&refs) {
-        Some((i, _)) => lines[i] = alloc::format!("Enabled = 0  {NOTE}{}", lines[i].trim_end()),
+    let (enabled, extras, at) = (enabled_on(&refs), extras_on(&refs), last_line(&refs, "Enabled").map(|(i, _)| i));
+    for (i, key) in extras {
+        lines[i] = alloc::format!("{key} = 0  {NOTE}{}", lines[i].trim_end());
+    }
+    match at {
+        _ if !enabled => {}
+        Some(i) => lines[i] = alloc::format!("Enabled = 0  {NOTE}{}", lines[i].trim_end()),
         None => lines.insert(0, alloc::format!("Enabled = 0  {NOTE}{UNSET}")),
     }
     let mut out = String::from(bom);
@@ -162,6 +182,15 @@ mod tests {
         assert_eq!(switch_off(&off), None, "a second time changes nothing");
         assert_eq!(switch_back(&off).as_deref(), Some(text), "{off}");
         off
+    }
+
+    #[test]
+    fn the_settings_beside_enabled_go_off_too() {
+        let off = round("Enabled = 0\nNativeActions = 1 # x\nKeyboardDriving = on\nWheelWeaponSwitch = 0\nMoveUp = W\n");
+        assert_eq!(off, "Enabled = 0\nNativeActions = 0  # truekeys; before: NativeActions = 1 # x\nKeyboardDriving = 0  # truekeys; before: KeyboardDriving = on\nWheelWeaponSwitch = 0\nMoveUp = W\n");
+        // Not there: not added. Already off: the user's.
+        assert_eq!(switch_off("Enabled = 0\nAutoPadLayout = 0\n"), None);
+        assert!(!round("Enabled = 1\nAutoPadLayout = 1\n").contains("NativeActions"));
     }
 
     #[test]
