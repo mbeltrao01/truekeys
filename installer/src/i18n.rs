@@ -796,6 +796,9 @@ const TABLE: &[(&str, &str)] = &[
     ("While you fly a mission's drone: the mouse turns it, these keys are its speed and height.", "Enquanto você pilota o drone de uma missão: o mouse dá a direção, estas teclas são a velocidade e a altura."),
     ("Drone turning speed", "Velocidade da virada do drone"),
     ("How fast the mouse turns a mission's drone.", "A rapidez com que o mouse vira o drone de uma missão."),
+    ("mbeltrao01's keys", "Teclas do mbeltrao01"),
+    ("The keys of the player who keeps this fork, as played. R strikes (in vehicles too), T reloads, L Ctrl tapped crouches, held rests. L Alt held opens the character menu (Q confirms). Mouse 4 pauses, Mouse 5 is the map, the middle mouse button is the phone. B: ping, held the second option. X: holster; in the weapon wheel, drops the weapon. In vehicles the wheel changes the radio station, E held talks with the mouse buttons, H held is the roof and L Shift / L Ctrl lean. Aircraft fly on the mouse.", "As teclas do jogador que mantém este fork, do jeito que ele usa. R bate (em veículos também), T recarrega, toque em L Ctrl agacha, segurar descansa. L Alt segurado abre o menu de personagens (Q confirma). Mouse 4 pausa, Mouse 5 é o mapa e o botão do meio é o telefone. B: marcar, segurado a segunda opção. X: guardar a arma; na roda de armas, larga a arma. Em veículos a rodinha troca a estação de rádio, E segurado conversa com os botões do mouse, H segurado é o teto e L Shift / L Ctrl inclinam. Aeronaves voam pelo mouse."),
+    ("It needs a mouse with two side buttons. The pressure meter has no key here: for gym reps, the safe drill or slow driving, give it one in Settings.", "Precisa de um mouse com dois botões laterais. O medidor de pressão não tem tecla aqui: para a academia, a furadeira do cofre ou andar devagar com o carro, escolha uma nas Configurações."),
 ];
 
 #[cfg(test)]

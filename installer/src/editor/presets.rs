@@ -18,6 +18,10 @@ pub struct Preset {
     pub caution: Option<&'static str>,
 }
 
+/// mbeltrao01's own file (config/presets), which can also be imported as it is. A whole file rather
+/// than steps: it is a player's layout, brought up to this version's defaults like any shared one.
+static MBELTRAO01: &str = include_str!("../../../config/presets/mbeltrao01.ini");
+
 pub static PRESETS: &[Preset] = &[
     Preset { id: "default", label: "Upstream default", description: "The bindings truekeys ships with.", caution: None },
     Preset {
@@ -31,6 +35,12 @@ pub static PRESETS: &[Preset] = &[
         label: "Close to WASD (RDR2 / GTA 5)",
         description: "No arrows or numpad in play. L Alt held opens the character menu (Q confirms), tapped uses the quick item. Middle mouse is the phone. V: camera; aiming, held, scope / weapon special. X: holster; in the weapon wheel (Tab held), drops the weapon. B: ping, held the second option. L Ctrl tapped crouches, held rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
         caution: Some("Not tried in the game yet. It uses the spare keys F25 to F32, which are new: if one of these keys does nothing, go back to the default and report it."),
+    },
+    Preset {
+        id: "mbeltrao01",
+        label: "mbeltrao01's keys",
+        description: "The keys of the player who keeps this fork, as played. R strikes (in vehicles too), T reloads, L Ctrl tapped crouches, held rests. L Alt held opens the character menu (Q confirms). Mouse 4 pauses, Mouse 5 is the map, the middle mouse button is the phone. B: ping, held the second option. X: holster; in the weapon wheel, drops the weapon. In vehicles the wheel changes the radio station, E held talks with the mouse buttons, H held is the roof and L Shift / L Ctrl lean. Aircraft fly on the mouse.",
+        caution: Some("It needs a mouse with two side buttons. The pressure meter has no key here: for gym reps, the safe drill or slow driving, give it one in Settings."),
     },
     Preset {
         id: "no_numpad",
@@ -395,6 +405,10 @@ pub fn apply(id: &str, doc: &Doc, default: &Doc) -> Result<Applied, String> {
         "default" => Ok(Applied { doc: default.clone(), steps: vec!["Loaded the upstream default".into()], notes: Vec::new() }),
         "gta" => Ok(apply_gta(doc)),
         "near" => Ok(apply_near(doc)),
+        "mbeltrao01" => {
+            let shared = crate::app::share::read("mbeltrao01", MBELTRAO01)?;
+            Ok(Applied { doc: Doc::parse(&shared.text), steps: vec!["Loaded mbeltrao01's keys".into()], notes: shared.problems })
+        }
         "no_numpad" => Ok(apply_no_numpad(doc)),
         "hold_sprint" => Ok(apply_hold_sprint(doc)),
         _ => Err(format!("no preset {id}")),
@@ -479,6 +493,33 @@ mod tests {
         // With the sprint preset on top they don't take each other's spare key.
         let both = apply("hold_sprint", &a.doc, &a.doc).unwrap();
         assert_eq!(effective_words(&both.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F28"]);
+    }
+
+    #[test]
+    fn mbeltrao01s_keys() {
+        let a = applied("mbeltrao01");
+        let shared = crate::app::share::read("x", MBELTRAO01).unwrap();
+        assert_eq!((shared.name.as_str(), shared.from.as_deref()), ("mbeltrao01's keys", None));
+        assert!(crate::ini::same_bindings_text(&a.doc.text(), MBELTRAO01), "nothing of it is changed on the way");
+        // Only keys: how the game runs and the mouse's speed stay as shipped, so as the player has them.
+        let (m, def) = (Model::build(&a.doc), Model::build(&Doc::parse(crate::editor::default_ini())));
+        for k in ["vodka", "log", "hold_ms", "tap_ms"] {
+            assert_eq!(m.option(k), def.option(k), "{k}");
+        }
+        for k in ["sensitivity", "aim_sensitivity", "vehicle_sensitivity", "drone_sensitivity"] {
+            assert_eq!(m.mouse_option(k), def.mouse_option(k), "{k}");
+        }
+        // No action of the default is gone, and there is no controller input it doesn't have.
+        let native = |m: &Model| m.native.iter().flat_map(|n| n.words.iter().cloned()).collect::<std::collections::BTreeSet<_>>();
+        let everywhere: Vec<String> = m.sections.iter().flat_map(|s| s.binds.iter().flat_map(|b| b.words.iter().cloned())).collect();
+        let lost: Vec<String> = native(&def).difference(&native(&m)).filter(|w| !everywhere.iter().any(|x| x.ends_with(w.as_str()))).cloned().collect();
+        assert!(lost.is_empty(), "{lost:?}");
+        let pads = |t: &str| t.matches("= pad:").count();
+        assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));
+        let words = |s: &str, k: &str| effective_words(&a.doc, s, k).unwrap_or_default().join(" ");
+        for sec in ["motorbike", "bicycle"] {
+            assert_eq!((words(sec, "LShift").as_str(), words(sec, "LCtrl").as_str()), ("pad:LS_UP", "pad:LS_DOWN"), "{sec}");
+        }
     }
 
     #[test]

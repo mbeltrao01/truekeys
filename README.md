@@ -30,6 +30,10 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.4
+
+- A new preset with the keys of the player who keeps this fork: [mbeltrao01's keys](#mbeltrao01s-keys).
+
 ### 0.10.3
 
 Not tried in the game yet.
@@ -200,6 +204,33 @@ has backups, mouse and timing options, and the switch for the run log. The app k
 files (settings, presets, backups) in a `truekeys-data` folder beside the program and nowhere else:
 move or copy the two together. On Linux, the global hotkeys need X11 or XWayland (games under Wine
 use XWayland).
+
+### mbeltrao01's keys
+
+The keys of the player who keeps this fork, ready to use. In the app: **Presets** →
+**mbeltrao01's keys** → **Use**. Your mouse speeds, timings and VODKA switch stay as you have them, and
+you can go back to any other preset. The file is also [on its own](https://github.com/mbeltrao01/truekeys/releases/latest/download/mbeltrao01.truekeys.ini), to bring in with **Import…**
+or to edit.
+
+| Key | What it does |
+|---|---|
+| `R` | Strike, on foot and in a vehicle |
+| `T` | Reload |
+| `L Ctrl` | Tap: crouch. Hold: rest |
+| `L Alt` | Hold: character menu, `Q` confirms |
+| `X` | Holster; in the weapon wheel (`Tab` held), drop the weapon |
+| `B` | Ping. Hold: the second option |
+| `V` | Camera. Aiming: aim down the sight, held the scope / weapon special |
+| `Mouse 3 / 4 / 5` | Phone / pause / map |
+| `Wheel` | On foot: weapons. In a vehicle: radio station |
+| `E` | Interact. In a vehicle, held: talk, left / right click reply |
+| `H` | In a vehicle, held: the roof |
+| `1 / 3` | In a vehicle: indicators |
+| `L Shift / L Ctrl` | Motorbike and bicycle: lean |
+| `Mouse` | Flies planes and helicopters; hold `L Ctrl` to look around |
+
+It needs a mouse with two side buttons. The pressure meter has no key here: for gym reps, the safe drill
+or slow driving, give it one in **Settings**.
 
 ### PengVIn
 
@@ -742,7 +773,8 @@ patcher/          the older patcher, ini_upgrade.py (brings an old truekeys.ini 
 tools/            build_icon_library.py, previous_defaults.py (config/previous from git), package_release.py
 assets/keycaps    keycap and stick pictures (glyphs.bin = keycap order)
 assets/kenney     Kenney "Input Prompts" pictures used for controller buttons
-config/           default truekeys.ini; previous/: every earlier default (for the upgrade)
+config/           default truekeys.ini; previous/: every earlier default (for the upgrade); presets/: whole
+                  layouts by players
 docs/             the control map page (GitHub Pages) and the README images
 docs/research     notes on the game's control system, Ghidra scripts
 data/actions.tsv  the game's action table: index, name hash, name (where used)

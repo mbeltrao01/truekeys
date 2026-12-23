@@ -6,6 +6,7 @@
   and truekeys-installer.exe, the same app under its name before 0.6: Americas Launcher looks for
   that one in the zip (#197);
 - truekeys: the Linux app (one file: it carries the DLL);
+- <name>.truekeys.ini: the presets in config/presets, to import in the app;
 - LICENSE.txt and THIRD-PARTY.txt, to publish beside the Linux installer;
 
 With --windows-only the Linux app is left out (a build on Windows). It prints every file's SHA-256 for the release notes (the zip's contents too, so people can check
@@ -54,6 +55,8 @@ def main() -> int:
         shutil.copy2(LINUX_EXE, out / "truekeys")
     shutil.copy2(ROOT / "LICENSE", out / "LICENSE.txt")
     shutil.copy2(ROOT / "THIRD-PARTY.md", out / "THIRD-PARTY.txt")
+    # Presets on their own, for an app that doesn't have them built in (its Presets tab, Import).
+    presets = [shutil.copy2(p, out / f"{p.stem}.truekeys.ini") for p in sorted((ROOT / "config/presets").glob("*.ini"))]
     print(f"out/release ({version}):\n")
     print("```")
     print(f"{sha256(zip_path)}  {zip_path.name}")
@@ -61,6 +64,8 @@ def main() -> int:
     print(f"{sha256(DLL)}  {folder}/truekeys.dll  (in the zip)")
     if linux:
         print(f"{sha256(out / 'truekeys')}  truekeys  (Linux)")
+    for p in presets:
+        print(f"{sha256(p)}  {p.name}")
     print("```")
     return 0
 

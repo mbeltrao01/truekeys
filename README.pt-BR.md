@@ -33,6 +33,7 @@ completa de mudanças de cada versão estão no [README em inglês](README.md).
 
 Ele parte do truekeys 0.6.2. "Não testado no jogo" quer dizer que só os testes automáticos cobrem a mudança.
 
+- **0.10.4**: uma predefinição nova com as [teclas do mbeltrao01](#teclas-do-mbeltrao01).
 - **0.10.3** (não testada no jogo): descer com o drone não sai mais dele, quem sai é o `F`. O mouse
   vira o drone cerca de três vezes mais rápido (`drone_sensitivity`). Na predefinição com tudo perto
   do WASD, Tab + X larga a arma.
@@ -85,6 +86,33 @@ em cerca de um segundo, menos as das teclas `[native]`, que esperam o jogo fecha
 
 Em **Predefinições** há conjuntos prontos de teclas, que também podem ser trocados por um atalho durante
 o jogo. As **Configurações** têm as opções de mouse e de tempo, as cópias de segurança, o registro e o idioma.
+
+### Teclas do mbeltrao01
+
+As teclas do jogador que mantém este fork, prontas para usar. No aplicativo: **Predefinições** →
+**Teclas do mbeltrao01** → **Usar**. As suas velocidades do mouse, os tempos e a opção do VODKA ficam
+como estão, e você pode voltar para outra predefinição quando quiser. O arquivo também está
+[separado](https://github.com/mbeltrao01/truekeys/releases/latest/download/mbeltrao01.truekeys.ini), para trazer com **Importar…** ou editar.
+
+| Tecla | O que faz |
+|---|---|
+| `R` | Bater, a pé e em veículo |
+| `T` | Recarregar |
+| `L Ctrl` | Tocar: agachar. Segurar: descansar |
+| `L Alt` | Segurar: menu de personagens, `Q` confirma |
+| `X` | Guardar a arma; na roda de armas (`Tab` segurado), largar a arma |
+| `B` | Marcar. Segurar: a segunda opção |
+| `V` | Câmera. Mirando: mira da arma; segurar: luneta / função especial da arma |
+| `Mouse 3 / 4 / 5` | Telefone / pausa / mapa |
+| `Wheel` | A pé: armas. Em veículo: estação do rádio |
+| `E` | Interagir. Em veículo, segurar: conversar, com o clique esquerdo / direito respondendo |
+| `H` | Em veículo, segurar: o teto |
+| `1 / 3` | Em veículo: setas |
+| `L Shift / L Ctrl` | Moto e bicicleta: inclinar |
+| `Mouse` | Pilota aviões e helicópteros; segure `L Ctrl` para olhar em volta |
+
+Precisa de um mouse com dois botões laterais. O medidor de pressão não tem tecla aqui: para a academia, a
+furadeira do cofre ou andar devagar com o carro, escolha uma nas **Configurações**.
 
 ### PengVIn
 

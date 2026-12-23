@@ -1635,6 +1635,12 @@ plane_sensitivity = 0
     }
 
     #[test]
+    fn the_shared_preset_parses_cleanly() {
+        let (_, notes) = Config::parse(include_str!("../../../config/presets/mbeltrao01.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[test]
     fn default_file_parses_cleanly() {
         let (c, notes) = Config::parse(include_str!("../../../config/truekeys.ini"));
         assert!(notes.is_empty(), "{notes:?}");
