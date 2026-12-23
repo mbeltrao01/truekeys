@@ -753,7 +753,8 @@ patches/          larp-amd changes only the older patched exe needs
 
 Some adjustments are probably still needed, and all help is welcome: fixes, tests in the game,
 translations, documentation. Fork this repository, change what you like and open a
-[pull request](https://github.com/mbeltrao01/truekeys/pulls), in English or Portuguese. You are also
+[pull request](https://github.com/mbeltrao01/truekeys/pulls), in English or Portuguese. Found
+a problem? Tell us in the [issues](https://github.com/mbeltrao01/truekeys/issues). You are also
 free to carry the project on in a fork of your own, under its license.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: native keyboard & mouse only (never controller

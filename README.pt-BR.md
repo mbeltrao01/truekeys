@@ -283,7 +283,8 @@ Os comandos estão em [Build](README.md#build), e o funcionamento interno em
 
 Provavelmente ainda faltam alguns ajustes, e toda ajuda é bem-vinda: corrigir, testar no jogo,
 traduzir ou melhorar a documentação. Faça um fork, mude o que quiser e abra um
-[pull request](https://github.com/mbeltrao01/truekeys/pulls), em português ou inglês. Leia antes o
+[pull request](https://github.com/mbeltrao01/truekeys/pulls), em português ou inglês. Achou um
+problema? Conte nas [issues](https://github.com/mbeltrao01/truekeys/issues). Antes de mudar algo, leia o
 [guia de contribuição](CONTRIBUTING.pt-BR.md), que tem duas regras principais: só teclado e mouse
 nativos (nunca simular um controle) e uma tecla por função. Você também é livre para continuar o
 projeto no seu próprio fork, dentro da licença.
