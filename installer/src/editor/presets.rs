@@ -126,8 +126,13 @@ fn apply_gta(doc: &Doc) -> Applied {
     });
     r.move_words("Aircraft throttle up on L Shift", "W", "LShift", &["VEH_FLY_THROTTLE_UP", "VEH_PLANE_THROTTLE_UP"]);
     r.move_words("Aircraft throttle down on L Ctrl", "S", "LCtrl", &["VEH_FLY_THROTTLE_DOWN", "VEH_PLANE_THROTTLE_DOWN"]);
-    r.move_words("Aircraft yaw left on Q", "A", "Q", &["VEH_FLY_YAW_LEFT", "VEH_PLANE_YAW_LEFT"]);
-    r.move_words("Aircraft yaw right on E", "D", "E", &["VEH_FLY_YAW_RIGHT", "VEH_PLANE_YAW_RIGHT"]);
+    // Files before 0.7 have the yaw in [native] (one line for both aircraft); since then it is in
+    // [heli] and [plane], where A / D differ.
+    let native_yaw = Model::build(&r.doc).native.iter().any(|n| key_eq(&n.key, "A") && n.words.iter().any(|w| w.eq_ignore_ascii_case("VEH_FLY_YAW_LEFT")));
+    if native_yaw {
+        r.move_words("Aircraft yaw left on Q", "A", "Q", &["VEH_FLY_YAW_LEFT", "VEH_PLANE_YAW_LEFT"]);
+        r.move_words("Aircraft yaw right on E", "D", "E", &["VEH_FLY_YAW_RIGHT", "VEH_PLANE_YAW_RIGHT"]);
+    }
     r.move_words("Vertical flight mode on J", "E", "J", &["VEH_FLY_VERTICAL_FLIGHT_MODE"]);
     for sec in ["heli", "plane"] {
         r.step(&format!("[{sec}] pitch on W / S"), |d| {
@@ -150,8 +155,17 @@ fn apply_gta(doc: &Doc) -> Applied {
         r.step(&format!("[{sec}] radio menu on K (Q is yaw there)"), |d| {
             need_section(d, sec)?;
             let (x, _) = set_bind(d, sec, "K", "toggle:key:F15 toggle:layer:radio")?;
-            Ok(set_bind(&x, sec, "Q", "")?)
+            Ok(set_bind(&x, sec, "Q", if native_yaw { "" } else { "VEH_FLY_YAW_LEFT VEH_PLANE_YAW_LEFT" })?)
         });
+        if !native_yaw {
+            r.step(&format!("[{sec}] yaw right on E"), |d| {
+                need_section(d, sec)?;
+                let mut words = effective_words(d, sec, "E").unwrap_or_default();
+                words.retain(|w| !w.to_ascii_uppercase().contains("_YAW_"));
+                words.extend(["VEH_FLY_YAW_RIGHT".to_string(), "VEH_PLANE_YAW_RIGHT".to_string()]);
+                Ok(set_bind(d, sec, "E", &words.join(" "))?)
+            });
+        }
     }
     // what the result still flags (the preset doesn't hide it; the person decides)
     for w in warnings(&Model::build(&r.doc)) {
@@ -187,6 +201,13 @@ mod tests {
         assert_eq!(m.option("pressure_key"), Some("Mouse4"));
         assert_eq!(key_function(&a.doc, "foot", "Mouse3").as_deref(), Some("Ping"));
         assert_eq!(key_function(&a.doc, "heli", "W").as_deref(), Some("Aircraft pitch down"));
+        // Q / E are the rudder, and A / D aren't any more, in both aircraft.
+        for sec in ["heli", "plane"] {
+            let words = |k: &str| effective_words(&a.doc, sec, k).unwrap().join(" ");
+            assert_eq!(words("Q"), "VEH_FLY_YAW_LEFT VEH_PLANE_YAW_LEFT");
+            assert_eq!(words("E"), "key:F22 VEH_FLY_YAW_RIGHT VEH_PLANE_YAW_RIGHT");
+            assert_eq!((words("A").as_str(), words("D").as_str()), ("@ROLL_LEFT", "@ROLL_RIGHT"));
+        }
         assert_eq!(key_function(&a.doc, "heli", "J").as_deref(), Some("Fly vertical flight mode"));
         assert_eq!(key_function(&a.doc, "motorbike", "LShift").as_deref(), Some("Lean forward (stick up)"));
         // no syntax problems, and no new pad: lines beyond the file's own lean

@@ -582,8 +582,8 @@ fn native_control_on(model: &Model, key: &str, classes: &[&str]) -> Option<&'sta
     model.native.iter().filter(|n| n.key == key && !n.generated).flat_map(|n| native_parts(n, classes)).find_map(|p| p.1)
 }
 
-/// A short readable label and category for a section line.
-pub fn describe_section(model: &Model, words: &[String], state: Option<&State>) -> (String, Category) {
+/// A short readable label and category for `key`'s section line.
+pub fn describe_section(model: &Model, key: &str, words: &[String], state: Option<&State>) -> (String, Category) {
     if words.is_empty() {
         return ("Unbound here".into(), Category::Other);
     }
@@ -625,6 +625,8 @@ pub fn describe_section(model: &Model, words: &[String], state: Option<&State>) 
             };
             let label = match (def, is_internal_key(t)) {
                 (Some(d), true) => d.label(),
+                // `G = key:G ...`: the key keeps its own job.
+                (Some(d), false) if t == key => d.label(),
                 (Some(d), false) => format!("Acts as {} ({})", key_label(t), d.label()),
                 (None, true) => first_action().map_or_else(|| format!("Acts as {}", key_label(t)), |a| prettify(&a)),
                 (None, false) => format!("Acts as {}", key_label(t)),
@@ -953,7 +955,7 @@ pub fn state_view(model: &Model, state: &'static State) -> View {
             seen.insert(b.key.clone());
             let alias = !b.words.is_empty() && b.words.iter().all(|w| alias_target(w).is_some());
             let internal = alias && b.words.iter().all(|w| alias_target(w).is_some_and(|k| is_internal_key(&k)));
-            let (label, cat) = describe_section(model, &b.words, Some(state));
+            let (label, cat) = describe_section(model, &b.key, &b.words, Some(state));
             slot.controls.insert(
                 0,
                 Control {
