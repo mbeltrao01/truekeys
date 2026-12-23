@@ -125,6 +125,54 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     resp
 }
 
+/// A key, drawn as a little keycap. Click it where that means something.
+pub fn keycap(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(size), TEXT);
+    let h = size * 1.9;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2((galley.size().x + size * 1.1).max(h), h), egui::Sense::click());
+    let p = ui.painter();
+    let edge = if resp.hovered() { ACCENT } else { CAP_EDGE };
+    p.rect_filled(rect, CornerRadius::same(6), edge.gamma_multiply(0.9));
+    let top = egui::Rect::from_min_max(rect.min + egui::vec2(1.0, 1.0), rect.max - egui::vec2(1.0, 3.0));
+    p.rect_filled(top, CornerRadius::same(5), CAP);
+    p.galley(top.center() - galley.size() / 2.0, galley, TEXT);
+    resp
+}
+
+/// A choice among a few, side by side: filled when it is the one.
+pub fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).size(13.0).color(if on { ACCENT_DARK } else { MUTED }))
+            .fill(if on { ACCENT } else { RAISED })
+            .stroke(Stroke::new(1.0_f32, if on { ACCENT } else { LINE }))
+            .corner_radius(255)
+            .min_size(egui::vec2(0.0, 28.0)),
+    )
+}
+
+/// A numbered line of instructions.
+pub fn numbered(ui: &mut egui::Ui, n: usize, text: &str) {
+    ui.horizontal_top(|ui| {
+        badge(ui, &n.to_string(), ACCENT);
+        ui.add(egui::Label::new(RichText::new(text).color(TEXT)).wrap());
+    });
+}
+
+/// A small round badge with a number.
+pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
+    let (r, p) = ui.allocate_painter(egui::vec2(22.0, 22.0), egui::Sense::hover());
+    p.circle_filled(r.rect.center(), 11.0, color.gamma_multiply(0.18));
+    p.text(r.rect.center(), egui::Align2::CENTER_CENTER, text, FontId::proportional(12.5), color);
+}
+
+/// A round badge with a tick, drawn (not every font has one).
+pub fn tick(ui: &mut egui::Ui) {
+    let (r, p) = ui.allocate_painter(egui::vec2(22.0, 22.0), egui::Sense::hover());
+    let c = r.rect.center();
+    p.circle_filled(c, 11.0, GOOD.gamma_multiply(0.2));
+    p.line(vec![c + egui::vec2(-4.5, 0.5), c + egui::vec2(-1.2, 3.8), c + egui::vec2(5.0, -3.6)], Stroke::new(2.0_f32, GOOD));
+}
+
 /// A section title inside a card: bold text, with an optional muted note under it.
 pub fn title(ui: &mut egui::Ui, text: &str, note: Option<&str>) {
     ui.label(RichText::new(tr(text)).size(16.0).strong().color(TEXT));
@@ -141,15 +189,16 @@ pub fn muted(text: impl Into<String>) -> RichText {
 
 /// A one-line setting row: label (and note) on the left, the control on the right.
 pub fn row(ui: &mut egui::Ui, label: &str, note: Option<&str>, control: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
+    // The control first, from the right: the words wrap in what is left.
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        control(ui);
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(tr(label)).color(TEXT));
+            ui.add(egui::Label::new(RichText::new(tr(label)).color(TEXT)).wrap());
             if let Some(n) = note {
-                ui.label(RichText::new(tr(n)).color(FAINT).size(12.0));
+                ui.add(egui::Label::new(RichText::new(tr(n)).color(FAINT).size(12.0)).wrap());
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);
     });
 }
 

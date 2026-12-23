@@ -1,13 +1,15 @@
-//! The window: a top bar with the tabs (Install, Bindings, Settings) and the game's state, the
-//! tab's page, and short notes ("toasts") in the corner.
+//! The window: a top bar with the tabs (Home, Controls, Presets, Settings, Help) and the game's
+//! state, the tab's page, and short notes ("toasts") in the corner.
 
 pub mod bindings;
+pub mod help;
 pub mod install;
 pub mod logo;
+pub mod presets;
 pub mod settings;
 pub mod theme;
 
-use crate::i18n::tr;
+use crate::i18n::{tf, tr};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -29,14 +31,14 @@ pub struct Shared {
     pub hotkeys: Option<hotkeys::Hotkeys>,
     /// A save in progress (it may wait a few seconds for truekeys' answer), and the profile it applies.
     job: Option<(std::sync::mpsc::Receiver<Outcome>, Option<String>)>,
-    /// The last save's outcome (the Bindings tab shows it).
+    /// The last save's outcome (the Controls tab shows it).
     pub last_outcome: Option<Outcome>,
     /// Bumped after every save, so views reading truekeys.ini know to read it again.
     pub ini_generation: u64,
     was_running: Option<bool>,
     ctx: egui::Context,
-    /// A tab asked to show the Install tab.
-    pub show_install: bool,
+    /// A tab asked to show another one.
+    pub go: Option<Tab>,
 }
 
 struct Toast {
@@ -65,7 +67,7 @@ impl Shared {
             ini_generation: 0,
             was_running: None,
             ctx: ctx.clone(),
-            show_install: false,
+            go: None,
         };
         s.register_hotkeys();
         s
@@ -84,7 +86,7 @@ impl Shared {
         }
         let folder = self.settings.game_folder.trim();
         if folder.is_empty() {
-            self.toast(tr("Choose the game folder first (Install tab)."), false);
+            self.toast(tr("Choose the game folder first, on the Home tab."), false);
             return;
         }
         let req = Request {
@@ -149,7 +151,7 @@ impl Shared {
             return;
         }
         if let Some(text) = self.pending() {
-            let label = format!("{} (native keys)", self.settings.pending_label);
+            let label = self.settings.pending_label.clone();
             self.apply(text, &label, None);
         }
     }
@@ -168,7 +170,7 @@ impl Shared {
     pub fn hotkey_problem(&self, text: &str) -> Option<String> {
         let h = self.hotkeys.as_ref()?;
         if !h.available() && !text.is_empty() {
-            return Some("Hotkeys aren't available here (Linux: they need X11 or XWayland).".into());
+            return Some(tr("Hotkeys aren't available here (Linux: they need X11 or XWayland).").into());
         }
         h.failed.get(text).cloned()
     }
@@ -176,14 +178,23 @@ impl Shared {
     /// Puts a preset in the game (one of yours by id, or a built-in one: `builtin:<id>`).
     pub fn apply_profile(&mut self, id: &str) {
         if let Some((name, text)) = builtin_preset(id) {
+            // The keys are the preset's; the person's own settings stay.
+            let text = self.current_ini().map_or(text.clone(), |cur| crate::editor::presets::keep_personal(&text, &cur));
             self.apply(text, &name, Some(id.to_string()));
             return;
         }
         let Some(p) = self.profiles.get(id).cloned() else { return };
         match self.profiles.text(id) {
-            Some(text) => self.apply(text, &p.name, Some(p.id)),
-            None => self.toast(format!("Couldn't read the preset {}.", p.name), false),
+            Some(text) => {
+                let text = self.current_ini().map_or(text.clone(), |cur| crate::editor::presets::keep_host(&text, &cur));
+                self.apply(text, &p.name, Some(p.id))
+            }
+            None => self.toast(tf("Couldn't read the preset {}.", &[&p.name]), false),
         }
+    }
+
+    fn current_ini(&self) -> Option<String> {
+        files::read_text(&self.settings.ini_path()?)
     }
 
     /// The preset in use: (id, name, built in).
@@ -199,10 +210,10 @@ impl Shared {
     pub fn restore_latest(&mut self) {
         match backups::list(&self.backups_dir()).first() {
             Some(b) => match files::read_text(&b.path) {
-                Some(text) => self.apply(text, "Last backup", None),
-                None => self.toast("Couldn't read the newest backup.", false),
+                Some(text) => self.apply(text, tr("Last backup"), None),
+                None => self.toast(tr("Couldn't read the newest backup."), false),
             },
-            None => self.toast("There's no backup to go back to yet.", false),
+            None => self.toast(tr("There's no backup to go back to yet."), false),
         }
     }
 
@@ -213,7 +224,7 @@ impl Shared {
                 Action::Profile(id) => self.apply_profile(&id),
                 Action::Cycle => match self.profiles.next_after(&self.settings.active_profile).map(|p| p.id.clone()) {
                     Some(id) => self.apply_profile(&id),
-                    None => self.toast("There are no profiles to switch between.", false),
+                    None => self.toast(tr("You have no presets of your own to switch between."), false),
                 },
                 Action::Restore => self.restore_latest(),
             }
@@ -239,7 +250,7 @@ impl Shared {
 
     pub fn save_settings(&mut self) {
         if let Err(e) = self.settings.save(&self.data_dir) {
-            self.toast(format!("Couldn't save the app's settings: {e}"), false);
+            self.toast(tf("Couldn't save the app's settings: {}", &[&e]), false);
         }
     }
 
@@ -267,7 +278,7 @@ impl Shared {
     }
 
     fn draw_toasts(&mut self, ctx: &egui::Context) {
-        const SHOW: Duration = Duration::from_millis(4500);
+        const SHOW: Duration = Duration::from_millis(7000);
         self.toasts.retain(|t| t.at.elapsed() < SHOW);
         if self.toasts.is_empty() {
             return;
@@ -304,7 +315,7 @@ pub fn builtin_preset(id: &str) -> Option<(String, String)> {
     let p = crate::editor::presets::PRESETS.iter().find(|p| p.id == pid)?;
     let default = crate::editor::doc::Doc::parse(crate::editor::default_ini());
     let text = if pid == "default" { crate::editor::default_ini().to_string() } else { crate::editor::presets::apply(pid, &default, &default).ok()?.doc.text() };
-    Some((p.label.to_string(), text))
+    Some((tr(p.label).to_string(), text))
 }
 
 /// A centred column of at most `max_width`, scrolled when it doesn't fit.
@@ -325,10 +336,12 @@ pub fn page(ui: &mut egui::Ui, max_width: f32, add: impl FnOnce(&mut egui::Ui)) 
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Tab {
-    Install,
+pub enum Tab {
+    Home,
     Bindings,
+    Presets,
     Settings,
+    Help,
 }
 
 pub struct App {
@@ -336,12 +349,15 @@ pub struct App {
     shared: Shared,
     install: install::InstallTab,
     bindings: bindings::BindingsTab,
+    presets: presets::PresetsTab,
     settings: settings::SettingsTab,
+    help: help::HelpTab,
     /// Closing with unsaved bindings: asked first.
     confirm_close: bool,
     closing: bool,
     /// Debug builds: `TRUEKEYS_SNAPSHOT=<file.ppm>` saves the window as an image after a moment and
-    /// quits (`TRUEKEYS_SNAPSHOT_TAB=install|bindings|settings` picks the tab). For checking the look.
+    /// quits (`TRUEKEYS_SNAPSHOT_TAB=home|bindings|presets|settings|help` picks the tab,
+    /// `TRUEKEYS_SNAPSHOT_SIZE=<w>,<h>` the window). For checking the look.
     #[cfg(debug_assertions)]
     snapshot: Option<(PathBuf, u32)>,
 }
@@ -351,15 +367,16 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let shared = Shared::new(&cc.egui_ctx);
         crate::i18n::set(&shared.settings.language);
-        // First start: install first. Afterwards the bindings are what people come back for.
-        let tab = if shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
         #[allow(unused_mut)]
         let mut app = App {
-            tab,
+            // Home says where things stand and where to go from there.
+            tab: Tab::Home,
             shared,
             install: install::InstallTab::new(),
             bindings: bindings::BindingsTab::new(),
+            presets: presets::PresetsTab::default(),
             settings: settings::SettingsTab::default(),
+            help: help::HelpTab::default(),
             confirm_close: false,
             closing: false,
             #[cfg(debug_assertions)]
@@ -367,7 +384,9 @@ impl App {
         };
         #[cfg(debug_assertions)]
         match std::env::var("TRUEKEYS_SNAPSHOT_TAB").as_deref() {
-            Ok("install") => app.tab = Tab::Install,
+            Ok("home") => app.tab = Tab::Home,
+            Ok("presets") => app.tab = Tab::Presets,
+            Ok("help") => app.tab = Tab::Help,
             Ok("bindings") => app.tab = Tab::Bindings,
             Ok("settings") => app.tab = Tab::Settings,
             _ => {}
@@ -379,6 +398,11 @@ impl App {
     fn snapshot(&mut self, ctx: &egui::Context) {
         let Some((path, frames)) = &mut self.snapshot else { return };
         *frames += 1;
+        if let (1, Ok(v)) = (*frames, std::env::var("TRUEKEYS_SNAPSHOT_SIZE")) {
+            if let Some((w, h)) = v.split_once(',').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            }
+        }
         ctx.request_repaint();
         if *frames == 40 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
@@ -395,23 +419,24 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx_narrow = ui.ctx().screen_rect().width() < 1240.0;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             logo::show(ui, logo::Kind::Bar).on_hover_text(format!("truekeys {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(16.0);
-            for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
-                if tab_button(ui, tr(name), self.tab == tab).clicked() {
+            for (tab, name) in [(Tab::Home, tr("Home")), (Tab::Bindings, tr("Controls")), (Tab::Presets, tr("Presets")), (Tab::Settings, tr("Settings")), (Tab::Help, tr("Help"))] {
+                if tab_button(ui, name, self.tab == tab).clicked() {
                     self.tab = tab;
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
-                if self.tab == Tab::Bindings {
-                    self.bindings.top_bar(ui, &mut self.shared);
-                    ui.add_space(8.0);
-                }
+                self.bindings.top_bar(ui, &mut self.shared, self.tab == Tab::Bindings);
+                ui.add_space(8.0);
                 let folder = !self.shared.settings.game_folder.trim().is_empty();
-                if self.shared.running {
+                if self.tab == Tab::Bindings && ctx_narrow {
+                    // No room: Home says it too.
+                } else if self.shared.running {
                     theme::pill(ui, "Game running", theme::GOOD).on_hover_text(tr("Saved changes go live in the game within a second."));
                 } else if folder {
                     theme::pill(ui, "Game closed", theme::FAINT);
@@ -442,7 +467,7 @@ impl App {
             ui.set_width(380.0);
             ui.label(RichText::new(tr("Save your changes?")).size(18.0).strong());
             ui.add_space(4.0);
-            ui.label(theme::muted("Your bindings have changes that aren't in truekeys.ini yet."));
+            ui.label(theme::muted("You changed keys or settings and didn't save them yet."));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 if ui.add(theme::primary("Save and close")).clicked() {
@@ -526,36 +551,31 @@ impl eframe::App for App {
         egui::TopBottomPanel::top("top")
             .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(12, 10)).stroke(egui::Stroke::new(1.0_f32, theme::LINE)))
             .show(ctx, |ui| self.top_bar(ui));
-        // The Bindings tab keeps its file in step even while another tab is open (Settings edits it).
-        if self.tab != Tab::Bindings {
-            self.bindings.sync(&mut self.shared);
-        }
+        // The file being edited stays in step whichever tab is open (Settings edits it too).
+        self.bindings.sync(&mut self.shared);
+        self.bindings.shortcuts(ctx, &mut self.shared);
         match self.tab {
             Tab::Bindings => self.bindings.ui(ctx, &mut self.shared),
-            Tab::Install => {
+            Tab::Home => {
                 egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| self.install.ui(ui, &mut self.shared));
             }
+            Tab::Presets => {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| self.presets.ui(ui, &mut self.shared, &mut self.bindings));
+            }
+            Tab::Help => {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| self.help.ui(ui, &mut self.shared, &mut self.bindings));
+            }
             Tab::Settings => {
-                let mut req = settings::Requests::default();
-                let bindings = &mut self.bindings;
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(theme::BG))
-                    .show(ctx, |ui| self.settings.ui(ui, &mut self.shared, |ui, sh| bindings.settings_cards(ui, sh), &mut req));
-                if req.save_as_profile {
-                    self.bindings.ask_save_as();
-                    self.tab = Tab::Bindings;
-                }
-                if let Some((text, _)) = req.open_text {
-                    self.bindings.open_text(text);
-                }
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG)).show(ctx, |ui| self.settings.ui(ui, &mut self.shared, &mut self.bindings));
             }
         }
         if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("hotkey-error"))) {
             self.shared.toast(e, false);
         }
+        self.bindings.dialogs(ctx, &mut self.shared);
         self.close_guard(ctx);
-        if std::mem::take(&mut self.shared.show_install) {
-            self.tab = Tab::Install;
+        if let Some(tab) = self.shared.go.take() {
+            self.tab = tab;
         }
         self.shared.draw_toasts(ctx);
     }

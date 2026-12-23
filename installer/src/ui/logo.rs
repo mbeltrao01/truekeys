@@ -20,7 +20,7 @@ const MARGIN: f64 = 26.0;
 /// Where the logo appears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
-    /// The Install tab, above its heading, on the page (`theme::BG`).
+    /// The Home tab, above its heading, on the page (`theme::BG`).
     Install,
     /// The top bar, on the bar (`theme::PANEL`).
     Bar,
@@ -75,7 +75,7 @@ pub static ICONS: [(usize, &[u8]); 7] = [
     (256, include_bytes!("../../res/logo/icon-256.png")),
 ];
 
-/// Shows the logo. It takes the tubes' width in the layout (and, on the Install tab, the glow's
+/// Shows the logo. It takes the tubes' width in the layout (and, on the Home tab, the glow's
 /// height); the rest of the glow spills over the edges onto the same background. At a display scale with its own render (100, 125, 150, 175 or
 /// 200 %) the image is drawn pixel for pixel; at any other scale the nearest larger render is
 /// scaled to fit.

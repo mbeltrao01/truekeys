@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::doc::{Doc, Info, Parent};
 use super::keys::{canon_key, is_internal_key, key_label};
+use crate::i18n::{tf, tr};
 use super::labels::{class_of_word, control_by_id, control_of_word, group_label, prettify, Category, CONTROLS};
 
 /// A player state the editor shows.
@@ -129,43 +130,43 @@ pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String
     let combines = |w: &str| w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:");
     if let Some(w) = word.strip_prefix("toggle:") {
         if combines(w) {
-            return Some(format!("toggle: does not combine with tap:/short:/hold: ({word})"));
+            return Some(tf("toggle: does not combine with tap:/short:/hold: ({})", &[&word]));
         }
         return check_word(w, groups);
     }
     if let Some(w) = word.strip_prefix("double:") {
         if combines(w) || ["pad:", "weapon:", "layer:", "level:"].iter().any(|p| w.starts_with(p)) {
-            return Some(format!("double: takes plain actions and key: only ({word})"));
+            return Some(tf("double: takes plain actions and key: only ({})", &[&word]));
         }
         return check_word(w, groups);
     }
     if let Some(step) = word.strip_prefix("level:") {
         let ok = step.trim_start_matches('+').parse::<f32>().ok().is_some_and(|d| d.is_finite() && d != 0.0 && d.abs() <= 1.0);
-        return (!ok).then(|| format!("bad level step in {word} (level:+0.05 or level:-0.05)"));
+        return (!ok).then(|| tf("bad level step in {} (level:+0.05 or level:-0.05)", &[&word]));
     }
     if let Some(w) = word.strip_prefix("weapon:") {
         let ok = matches!(w.to_ascii_lowercase().as_str(), "next" | "prev") || w.parse::<u8>().is_ok_and(|n| (1..=9).contains(&n));
-        return (!ok).then(|| format!("bad weapon target {word} (weapon:1 to weapon:9, weapon:next, weapon:prev)"));
+        return (!ok).then(|| tf("bad weapon target {} (weapon:1 to weapon:9, weapon:next, weapon:prev)", &[&word]));
     }
     if let Some(name) = word.strip_prefix("layer:") {
         let ok = !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
-        return (!ok).then(|| format!("bad layer name in {word}"));
+        return (!ok).then(|| tf("bad layer name in {}", &[&word]));
     }
     if let Some((times, w)) = word.strip_prefix("repeat(").and_then(|r| r.split_once("):")) {
         let ms = |t: &str| t.trim().parse::<u32>().is_ok_and(|t| (1..=10_000).contains(&t));
         if !times.split_once('-').is_some_and(|(a, b)| ms(a) && ms(b)) {
-            return Some(format!("bad repeat times in {word} (repeat(on-off): in ms, both above 0)"));
+            return Some(tf("bad repeat times in {} (repeat(on-off): in ms, both above 0)", &[&word]));
         }
         if combines(w) {
-            return Some(format!("repeat: does not combine with tap:/short:/hold:/toggle: ({word})"));
+            return Some(tf("repeat: does not combine with tap:/short:/hold:/toggle: ({})", &[&word]));
         }
         if ["pad:", "weapon:", "layer:", "level:"].iter().any(|p| w.starts_with(p)) {
-            return Some(format!("repeat: takes actions and key: only ({word})"));
+            return Some(tf("repeat: takes actions and key: only ({})", &[&word]));
         }
         return check_word(w, groups);
     }
     let window = |times: &str, kind: &str| -> Option<String> {
-        let bad = || Some(format!("bad {kind} times in {word} ({kind}(from-to): in ms, from < to)"));
+        let bad = || Some(tf("bad {} times in {} ({}(from-to): in ms, from < to)", &[&kind, &word, &kind]));
         let Some((a, b)) = times.split_once('-') else { return bad() };
         match (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
             (Ok(a), Ok(b)) if a < b => None,
@@ -186,26 +187,26 @@ pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String
         w
     } else if let Some(w) = word.strip_prefix("hold:") {
         if combines(w) {
-            return Some(format!("hold: does not combine with tap:/short:/toggle: ({word})"));
+            return Some(tf("hold: does not combine with tap:/short:/toggle: ({})", &[&word]));
         }
         w
     } else {
         word
     };
     if let Some(g) = w.strip_prefix('@') {
-        return (!groups.contains_key(&g.to_ascii_uppercase())).then(|| format!("unknown group @{g}"));
+        return (!groups.contains_key(&g.to_ascii_uppercase())).then(|| tf("unknown group @{}", &[&g]));
     }
     if let Some(k) = w.strip_prefix("key:") {
-        return canon_key(k).is_none().then(|| format!("unknown key {k}"));
+        return canon_key(k).is_none().then(|| tf("unknown key {}", &[&k]));
     }
     if let Some(p) = w.strip_prefix("pad:") {
-        return (!PAD.iter().any(|x| x.eq_ignore_ascii_case(p))).then(|| format!("unknown pad input {p}"));
+        return (!PAD.iter().any(|x| x.eq_ignore_ascii_case(p))).then(|| tf("unknown pad input {}", &[&p]));
     }
     let name = match w.split_once('*') {
         Some((n, "level")) => n,
         Some((n, v)) => {
             if v.parse::<f32>().is_err() {
-                return Some(format!("bad value in {word}"));
+                return Some(tf("bad value in {}", &[&word]));
             }
             n
         }
@@ -213,9 +214,9 @@ pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String
     };
     let name = name.strip_prefix("INPUT_").unwrap_or(name);
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-        return Some(format!("bad action name {word}"));
+        return Some(tf("bad action name {}", &[&word]));
     }
-    unknown_action(name).then(|| format!("unknown action {name}"))
+    unknown_action(name).then(|| tf("unknown action {}", &[&name]))
 }
 
 /// A name the game's action table doesn't have (`ID_<hex>` is any index).
@@ -323,7 +324,7 @@ impl Model {
         let first = secs.first().map_or(doc.lines.len(), |s| s.header);
         for (i, l) in doc.lines[..first].iter().enumerate() {
             if matches!(l.info, Info::Bind(_) | Info::Other(_)) {
-                m.issues.push((i, format!("line {}: binding outside a section (the game skips this line)", i + 1)));
+                m.issues.push((i, tf("line {}: binding outside a section (the game skips this line)", &[&(i + 1)])));
             }
         }
         let mut generated = false;
@@ -333,7 +334,7 @@ impl Model {
                     if let Info::Bind(b) = &doc.lines[i].info {
                         for w in &b.words {
                             if let Some(e) = check_word(w, &m.groups) {
-                                m.issues.push((i, format!("line {}: {e} (the game skips this word)", i + 1)));
+                                m.issues.push((i, tf("line {}: {} (the game skips this word)", &[&(i + 1), &e])));
                             }
                         }
                     }
@@ -364,7 +365,7 @@ impl Model {
                 prev_comment = false;
                 let b = match info {
                     Info::Other(_) => {
-                        m.issues.push((i, format!("line {}: expected \"key = targets\" (the game skips this line)", i + 1)));
+                        m.issues.push((i, tf("line {}: not a “key = action” line (the game skips it)", &[&(i + 1)])));
                         continue;
                     }
                     Info::Bind(b) => b,
@@ -379,7 +380,7 @@ impl Model {
                     continue;
                 }
                 let Some(key) = canon_key(&b.key) else {
-                    m.issues.push((i, format!("line {}: unknown key \"{}\" (the game skips this line)", i + 1, b.key)));
+                    m.issues.push((i, tf("line {}: unknown key “{}” (the game skips this line)", &[&(i + 1), &b.key])));
                     continue;
                 };
                 m.keys_seen.insert(key.clone());
@@ -387,7 +388,7 @@ impl Model {
                     // the parser takes any word here; an unknown one just isn't in the game's table
                     for w in &b.words {
                         if unknown_action(w) {
-                            m.issues.push((i, format!("line {}: unknown action {w} (the game skips this word)", i + 1)));
+                            m.issues.push((i, tf("line {}: unknown action {} (the game skips this word)", &[&(i + 1), w])));
                         }
                     }
                     m.native.push(NativeBind { idx: i, key, words: b.words.clone(), ctx, generated, comment: b.comment.clone() });
@@ -395,7 +396,7 @@ impl Model {
                 }
                 for w in &b.words {
                     if let Some(e) = check_word(w, &m.groups) {
-                        m.issues.push((i, format!("line {}: {e} (the game skips this word)", i + 1)));
+                        m.issues.push((i, tf("line {}: {} (the game skips this word)", &[&(i + 1), &e])));
                     }
                 }
                 let sec = m.section_mut_or_new(&s.name, &s.parent, s.header);
@@ -409,7 +410,7 @@ impl Model {
         for s in &m.sections {
             if let Parent::Named(p) = &s.parent {
                 if !m.sections.iter().any(|o| &o.name == p) {
-                    m.issues.push((s.header, format!("line {}: [{}]: parent [{p}] does not exist", s.header + 1, s.name)));
+                    m.issues.push((s.header, tf("line {}: [{}]: parent [{}] does not exist", &[&(s.header + 1), &s.name, p])));
                 }
             }
         }
@@ -598,14 +599,14 @@ pub fn category_of_word(a: &str) -> Category {
 }
 
 /// The named control a key's [native] lines carry in a state (for an alias's label), if any.
-fn native_control_on(model: &Model, key: &str, classes: &[&str]) -> Option<&'static super::labels::ControlDef> {
-    model.native.iter().filter(|n| n.key == key && !n.generated).flat_map(|n| native_parts(n, classes)).find_map(|p| p.1)
+fn native_control_on(model: &Model, key: &str, classes: &[&str]) -> Option<(String, Category)> {
+    model.native.iter().filter(|n| n.key == key && !n.generated).flat_map(|n| native_parts(n, classes)).find_map(|p| p.1.map(|d| (d.label_for(&p.2), d.cat)))
 }
 
 /// A short readable label and category for `key`'s section line.
 pub fn describe_section(model: &Model, key: &str, words: &[String], state: Option<&State>) -> (String, Category) {
     if words.is_empty() {
-        return ("Unbound here".into(), Category::Other);
+        return (tr("Unbound here").into(), Category::Other);
     }
     let first = strip_timing(&words[0]);
     if let Some((l, c)) = group_label(first) {
@@ -614,11 +615,11 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
     // layers
     if let Some(layer) = words.iter().find_map(|w| strip_timing(w).strip_prefix("layer:")) {
         let label = match layer.to_ascii_lowercase().as_str() {
-            "radio" => "Radio menu".to_string(),
-            "talk" => "Talk to the person (hold)".to_string(),
-            "radio_tabs" => "Radio rail (hold)".to_string(),
-            "radio_episodes" => "Radio episodes".to_string(),
-            l => format!("{} layer", prettify(l)),
+            "radio" => tr("Radio menu").to_string(),
+            "talk" => tr("Talk to the person (hold)").to_string(),
+            "radio_tabs" => tr("Radio rail (hold)").to_string(),
+            "radio_episodes" => tr("Radio episodes").to_string(),
+            l => tf("{} layer", &[&prettify(l)]),
         };
         return (label, Category::Vehicle);
     }
@@ -643,16 +644,16 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
                     // A hidden key with no [native] line holds a layer: the line's own actions say more.
                     .or_else(|| words.iter().find_map(|w| action_of(w)))
             };
-            let label = match (def, is_internal_key(t)) {
-                (Some(d), true) => d.label(),
+            let label = match (&def, is_internal_key(t)) {
+                (Some((l, _)), true) => l.clone(),
                 // `G = key:G ...`: the key keeps its own job.
-                (Some(d), false) if t == key => d.label(),
-                (Some(d), false) => format!("Acts as {} ({})", key_label(t), d.label()),
-                (None, true) => first_action().map_or_else(|| format!("Acts as {}", key_label(t)), |a| prettify(&a)),
-                (None, false) => format!("Acts as {}", key_label(t)),
+                (Some((l, _)), false) if t == key => l.clone(),
+                (Some((l, _)), false) => tf("Acts as {} ({})", &[&key_label(t), l]),
+                (None, true) => first_action().map_or_else(|| tf("Acts as {}", &[&key_label(t)]), |a| prettify(&a)),
+                (None, false) => tf("Acts as {}", &[&key_label(t)]),
             };
             if let (Some(d), Category::Other) = (def, cat) {
-                cat = d.cat;
+                cat = d.1;
             }
             if !labels.contains(&label) {
                 labels.push(label);
@@ -661,20 +662,13 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
         return (labels.join(" / "), cat);
     }
     if let Some(p) = first.strip_prefix("pad:") {
-        let l = match p.to_ascii_uppercase().as_str() {
-            "LS_UP" => "Lean forward (stick up)".to_string(),
-            "LS_DOWN" => "Lean back (stick down)".to_string(),
-            "LS_LEFT" => "Stick left".to_string(),
-            "LS_RIGHT" => "Stick right".to_string(),
-            _ => format!("Pad {p}"),
-        };
-        return (l, Category::Vehicle);
+        return (pad_label(p), Category::Vehicle);
     }
     if let Some(wp) = first.strip_prefix("weapon:") {
         let l = match wp {
-            "next" => "Next weapon".to_string(),
-            "prev" => "Previous weapon".to_string(),
-            n => format!("Weapon slot {n}"),
+            "next" => tr("Next weapon").to_string(),
+            "prev" => tr("Previous weapon").to_string(),
+            n => tf("Weapon slot {}", &[&n]),
         };
         return (l, Category::Combat);
     }
@@ -684,7 +678,7 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
         .find(|a| !["LOCKPICK_", "MINIGAME_", "SCRIPT_", "ID_"].iter().any(|p| a.starts_with(p)))
         .or_else(|| acts.first())
         .cloned();
-    let Some(act) = act else { return ("Binding".into(), Category::Other) };
+    let Some(act) = act else { return (tr("Binding").into(), Category::Other) };
     let cat = category_of_word(&act);
     let cat = control_of_word(&act).map_or(cat, |d| d.cat);
     (prettify(&act), cat)
@@ -724,7 +718,67 @@ pub struct Row {
     pub src: RowSrc,
     /// When it fires: "", "short press (0-80 ms)", "hold", "tap or hold" ...
     pub when: String,
+    /// Which way of pressing the key fires it.
+    pub press: Press,
     pub cat: Category,
+}
+
+/// The four ways a key can be pressed, each with its own actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Press {
+    /// As soon as it goes down.
+    Down,
+    /// Let go before the hold time.
+    Short,
+    /// Held past the hold time.
+    Hold,
+    /// The second of two quick presses.
+    Double,
+}
+
+impl Press {
+    pub const ALL: [Press; 4] = [Press::Down, Press::Short, Press::Hold, Press::Double];
+
+    pub fn of(word: &str) -> Press {
+        if word.starts_with("short:") || word.starts_with("short(") {
+            Press::Short
+        } else if word.starts_with("hold:") {
+            Press::Hold
+        } else if word.starts_with("double:") {
+            Press::Double
+        } else {
+            Press::Down
+        }
+    }
+
+    /// What truekeys.ini writes before the action.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Press::Down => "",
+            Press::Short => "short:",
+            Press::Hold => "hold:",
+            Press::Double => "double:",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        tr(match self {
+            Press::Down => "On press",
+            Press::Short => "Tap",
+            Press::Hold => "Hold",
+            Press::Double => "Double tap",
+        })
+    }
+
+    /// One line on when it fires.
+    pub fn about(self) -> &'static str {
+        tr(match self {
+            Press::Down => "At once, as soon as you press the key",
+            Press::Short => "Press and let go quickly",
+            Press::Hold => "Keep the key pressed for a moment",
+            Press::Double => "Two quick presses, one after the other",
+        })
+    }
 }
 
 /// "short(0-80):key:F21" -> "short press (0-80 ms)".
@@ -733,18 +787,18 @@ fn timing_of(word: &str) -> String {
     let mut w = word;
     loop {
         let (name, rest) = if let Some(r) = w.strip_prefix("toggle:") {
-            ("toggle".to_string(), r)
+            (tr("toggle").to_string(), r)
         } else if let Some(r) = w.strip_prefix("tap:") {
-            ("tap".to_string(), r)
+            (tr("tap").to_string(), r)
         } else if let Some(r) = w.strip_prefix("short:") {
-            ("short press".to_string(), r)
+            (tr("short press").to_string(), r)
         } else if let Some(r) = w.strip_prefix("hold:") {
-            ("hold".to_string(), r)
+            (tr("hold").to_string(), r)
         } else if let Some(r) = w.strip_prefix("double:") {
-            ("double press".to_string(), r)
+            (tr("double press").to_string(), r)
         } else if let Some((kind, r)) = w.strip_prefix("tap(").map(|r| ("tap", r)).or_else(|| w.strip_prefix("short(").map(|r| ("short press", r))).or_else(|| w.strip_prefix("repeat(").map(|r| ("repeated", r))) {
             match r.split_once("):") {
-                Some((ms, rest)) => (format!("{kind} ({ms} ms)"), rest),
+                Some((ms, rest)) => (format!("{} ({ms} ms)", tr(kind)), rest),
                 None => break,
             }
         } else {
@@ -756,26 +810,123 @@ fn timing_of(word: &str) -> String {
     parts.join(", ")
 }
 
+fn pad_label(p: &str) -> String {
+    match p.to_ascii_uppercase().as_str() {
+        "LS_UP" => tr("Lean forward (stick up)").to_string(),
+        "LS_DOWN" => tr("Lean back (stick down)").to_string(),
+        "LS_LEFT" => tr("Stick left").to_string(),
+        "LS_RIGHT" => tr("Stick right").to_string(),
+        _ => tf("Controller input {}", &[&p]),
+    }
+}
+
 /// What a truekeys word that is not a game action does.
 fn note_of(word: &str) -> Option<String> {
     let w = strip_timing(word);
     if let Some(l) = w.strip_prefix("layer:") {
-        return Some(format!("{} keys in front (truekeys layer [{l}])", prettify(l)));
+        return Some(match l {
+            "radio" => tr("Radio menu").to_string(),
+            "talk" => tr("Talk to the person (hold)").to_string(),
+            "radio_tabs" => tr("Radio rail (hold)").to_string(),
+            "radio_episodes" => tr("Radio episodes").to_string(),
+            _ => tf("{} layer", &[&prettify(l)]),
+        });
     }
     if let Some(p) = w.strip_prefix("weapon:") {
         return Some(match p {
-            "next" => "Next weapon".to_string(),
-            "prev" => "Previous weapon".to_string(),
-            n => format!("Weapon slot {n}"),
+            "next" => tr("Next weapon").to_string(),
+            "prev" => tr("Previous weapon").to_string(),
+            n => tf("Weapon slot {}", &[&n]),
         });
     }
     if let Some(p) = w.strip_prefix("pad:") {
-        return Some(format!("Controller input {p}"));
+        return Some(pad_label(p));
     }
     if let Some(l) = w.strip_prefix("level:") {
-        return Some(format!("Pressure level {l}"));
+        return Some(tf("Pressure level {}", &[&l]));
     }
     None
+}
+
+impl Row {
+    /// It only presses another key.
+    pub fn stands_in(&self) -> bool {
+        matches!(&self.src, RowSrc::Line { words, .. } if matches!(self.kind, RowKind::Note(_)) && words.iter().any(|w| alias_target(w).is_some()))
+    }
+}
+
+/// The one function a keycap names: what happens on press before taps and holds, a function before
+/// "acts as another key", this situation's actions before those of others that share the line, the game's own key before the lines that share it.
+pub fn headline<'a>(state: &State, rows: &'a [Row]) -> Option<&'a Row> {
+    rows.iter().filter(|r| r.kind != RowKind::Blocked).min_by_key(|r| {
+        let press = Press::ALL.iter().position(|p| *p == r.press);
+        let src = match r.src {
+            RowSrc::Native => 0,
+            RowSrc::Line { .. } | RowSrc::Option { .. } => 1,
+            RowSrc::Hidden { .. } => 2,
+        };
+        let elsewhere = matches!(&r.kind, RowKind::Action(a) if !state.classes.contains(&super::labels::class_of_word(a).unwrap_or("foot")));
+        (press, r.stands_in(), elsewhere, src)
+    })
+}
+
+/// Every action some key does in a view, whichever way it is pressed.
+pub fn bound_actions(model: &Model, view: &View) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for slot in view.keys.iter().filter(|(k, _)| !is_internal_key(k)).map(|(_, s)| s) {
+        for r in key_rows(model, slot) {
+            match r.kind {
+                RowKind::Action(a) => {
+                    out.insert(a);
+                }
+                RowKind::Also(m) | RowKind::Group { members: m, .. } => out.extend(m),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// A key's rows in two: what it is for, and the extras. The game puts one button's actions for
+/// minigames, missions and other vehicles on the same key; those are the extras, one row per action.
+/// Every line of the person's own counts as what the key is for.
+pub fn split_extras(state: &State, key: &str, rows: Vec<Row>) -> (Vec<Row>, Vec<Row>) {
+    let native: Vec<String> = rows.iter().filter(|r| r.src == RowSrc::Native).filter_map(|r| if let RowKind::Action(a) = &r.kind { Some(a.clone()) } else { None }).collect();
+    let here = |w: &str| super::labels::class_of_word(w).is_none_or(|c| state.classes.contains(&c));
+    // Of the actions that make one control, the first that counts here stands for it.
+    let stands = |a: &str| super::labels::control_of_word(a).is_some_and(|c| c.words.iter().find(|w| here(w) && native.iter().any(|n| n == *w)).is_some_and(|w| *w == a));
+    let (mut main, mut extra): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
+    // A spare key (F13 up) whose actions are only a button's others was put here for one of them: the
+    // quick item where it has it, else the first.
+    let lead = |r: &Row, members: &[String]| {
+        let own = rows.iter().any(|o| matches!(o.kind, RowKind::Action(_)) && o.src == r.src);
+        (matches!(r.src, RowSrc::Hidden { .. }) && !own).then(|| members.iter().position(|a| a == "QUICK_USE_ITEM").unwrap_or(0))
+    };
+    for r in &rows {
+        let r = r.clone();
+        match &r.kind {
+            RowKind::Also(members) => {
+                let first = lead(&r, members);
+                for (i, a) in members.iter().enumerate() {
+                    let row = Row { kind: RowKind::Action(a.clone()), ..r.clone() };
+                    if Some(i) == first { main.push(row) } else { extra.push(row) }
+                }
+            }
+            // A menu's action outside the menus, on a key it shares.
+            RowKind::Action(a) if matches!(r.src, RowSrc::Hidden { .. }) && super::labels::class_of_word(a) == Some("menu") && !here(a) => extra.push(r),
+            RowKind::Action(a) if r.src == RowSrc::Native && !stands(a) => extra.push(r),
+            // "H acts as H": the line lets the game's own H through. Nothing to say.
+            RowKind::Note(_) if matches!(&r.src, RowSrc::Line { words, .. } if words.iter().all(|w| alias_target(w).as_deref() == Some(key))) => extra.push(r),
+            _ => main.push(r),
+        }
+    }
+    // A key with nothing but extras: its first action is what it is for.
+    if main.is_empty() {
+        if let Some(i) = extra.iter().position(|r| matches!(&r.kind, RowKind::Action(a) if here(a) && super::actions::find(a).is_none_or(|i| i.usable()))) {
+            main.push(extra.remove(i));
+        }
+    }
+    (main, extra)
 }
 
 /// Everything a key does in a state, one row per game action (a @group and the controller button's
@@ -786,8 +937,12 @@ pub fn key_rows(model: &Model, slot: &Slot) -> Vec<Row> {
     // The same action by the same route twice (a short press and a hold of F22): one row.
     fn push(out: &mut Vec<Row>, r: Row) {
         if let Some(o) = out.iter_mut().find(|o| o.kind == r.kind && std::mem::discriminant(&o.src) == std::mem::discriminant(&r.src) && same_route(&o.src, &r.src)) {
-            if !r.when.is_empty() && !o.when.split(" or ").any(|w| w == r.when) {
-                o.when = if o.when.is_empty() { r.when } else { format!("{} or {}", o.when, r.when) };
+            if o.press != r.press {
+                o.press = Press::Down;
+            }
+            let or = format!(" {} ", tr("or"));
+            if !r.when.is_empty() && !o.when.split(&or).any(|w| w == r.when) {
+                o.when = if o.when.is_empty() { r.when } else { format!("{}{or}{}", o.when, r.when) };
             }
             if let (RowSrc::Line { words: a, .. }, RowSrc::Line { words: b, .. }) = (&mut o.src, r.src) {
                 a.extend(b);
@@ -805,12 +960,12 @@ pub fn key_rows(model: &Model, slot: &Slot) -> Vec<Row> {
     }
     for c in &slot.controls {
         if c.src == Src::Option {
-            out.push(Row { kind: RowKind::Note(c.label.clone()), src: RowSrc::Option { name: c.words[0].clone() }, when: String::new(), cat: c.cat });
+            out.push(Row { kind: RowKind::Note(c.label.clone()), src: RowSrc::Option { name: c.words[0].clone() }, when: String::new(), press: Press::Down, cat: c.cat });
             continue;
         }
         if c.blocked {
             let section = c.section.clone().unwrap_or_default();
-            out.push(Row { kind: RowKind::Blocked, src: RowSrc::Line { section, inherited: c.inherited, words: Vec::new() }, when: String::new(), cat: Category::Other });
+            out.push(Row { kind: RowKind::Blocked, src: RowSrc::Line { section, inherited: c.inherited, words: Vec::new() }, when: String::new(), press: Press::Down, cat: Category::Other });
             continue;
         }
         if c.src == Src::Native {
@@ -820,25 +975,25 @@ pub fn key_rows(model: &Model, slot: &Slot) -> Vec<Row> {
                     let cat = cat_of(first);
                     match out.iter_mut().find(|r| matches!(r.kind, RowKind::Also(_)) && r.src == RowSrc::Native) {
                         Some(Row { kind: RowKind::Also(v), .. }) => v.extend(acts),
-                        _ => out.push(Row { kind: RowKind::Also(acts), src: RowSrc::Native, when: String::new(), cat }),
+                        _ => out.push(Row { kind: RowKind::Also(acts), src: RowSrc::Native, when: String::new(), press: Press::Down, cat }),
                     }
                 }
                 continue;
             }
             for a in acts {
                 let cat = cat_of(&a);
-                push(&mut out, Row { kind: RowKind::Action(a), src: RowSrc::Native, when: String::new(), cat });
+                push(&mut out, Row { kind: RowKind::Action(a), src: RowSrc::Native, when: String::new(), press: Press::Down, cat });
             }
             continue;
         }
         let section = c.section.clone().unwrap_or_default();
         let line = |w: &String| RowSrc::Line { section: section.clone(), inherited: c.inherited, words: vec![w.clone()] };
         for w in &c.words {
-            let when = timing_of(w);
+            let (when, press) = (timing_of(w), Press::of(w));
             let bare = strip_timing(w);
             if let Some(k) = alias_target(w) {
                 if !is_internal_key(&k) {
-                    push(&mut out, Row { kind: RowKind::Note(format!("Acts as {}", key_label(&k))), src: line(w), when, cat: Category::Other });
+                    push(&mut out, Row { kind: RowKind::Note(tf("Acts as {}", &[&key_label(&k)])), src: line(w), when, press, cat: Category::Other });
                     continue;
                 }
                 let lines: Vec<&NativeBind> = model.native.iter().filter(|n| n.key == k).collect();
@@ -847,33 +1002,33 @@ pub fn key_rows(model: &Model, slot: &Slot) -> Vec<Row> {
                     for a in n.words.iter().filter_map(|w| action_of(w)) {
                         any = true;
                         let cat = cat_of(&a);
-                        push(&mut out, Row { kind: RowKind::Action(a), src: RowSrc::Hidden { key: k.clone() }, when: when.clone(), cat });
+                        push(&mut out, Row { kind: RowKind::Action(a), src: RowSrc::Hidden { key: k.clone() }, when: when.clone(), press, cat });
                     }
                 }
                 let also: Vec<String> = lines.iter().filter(|n| n.generated).flat_map(|n| n.words.iter().filter_map(|w| action_of(w))).collect();
                 if let Some(first) = also.first() {
                     any = true;
                     let cat = cat_of(first);
-                    push(&mut out, Row { kind: RowKind::Also(also), src: RowSrc::Hidden { key: k.clone() }, when: when.clone(), cat });
+                    push(&mut out, Row { kind: RowKind::Also(also), src: RowSrc::Hidden { key: k.clone() }, when: when.clone(), press, cat });
                 }
                 if !any {
                     let text = if k == "F15" {
                         // crates/controls/src/lib.rs: the D-pad-left-only hidden mappings go to F15.
-                        "Radio menu: the game's D-pad left mappings that have no action name".to_string()
+                        tr("Radio menu").to_string()
                     } else {
-                        format!("Presses {}, which does nothing", key_label(&k))
+                        tf("Presses {}, which does nothing", &[&key_label(&k)])
                     };
-                    push(&mut out, Row { kind: RowKind::Note(text), src: line(w), when, cat: Category::Vehicle });
+                    push(&mut out, Row { kind: RowKind::Note(text), src: line(w), when, press, cat: Category::Vehicle });
                 }
             } else if bare.starts_with('@') {
                 let members: Vec<String> = model.expand_words(&[bare.to_string()]).iter().filter_map(|w| action_of(w)).collect();
                 let (label, cat) = group_label(bare).map_or_else(|| (bare.to_string(), Category::Other), |(l, c)| (l.to_string(), c));
-                push(&mut out, Row { kind: RowKind::Group { word: bare.to_ascii_uppercase(), label, members }, src: line(w), when, cat });
+                push(&mut out, Row { kind: RowKind::Group { word: bare.to_ascii_uppercase(), label, members }, src: line(w), when, press, cat });
             } else if let Some(a) = action_of(w) {
                 let cat = cat_of(&a);
-                push(&mut out, Row { kind: RowKind::Action(a), src: line(w), when, cat });
+                push(&mut out, Row { kind: RowKind::Action(a), src: line(w), when, press, cat });
             } else if let Some(n) = note_of(w) {
-                push(&mut out, Row { kind: RowKind::Note(n), src: line(w), when, cat: Category::Other });
+                push(&mut out, Row { kind: RowKind::Note(n), src: line(w), when, press, cat: if bare.starts_with("weapon:") { Category::Combat } else { Category::Vehicle } });
             }
         }
     }
@@ -896,7 +1051,7 @@ pub fn state_view(model: &Model, state: &'static State) -> View {
             let first = action_of(&words[0]).unwrap_or_default();
             slot.controls.push(Control {
                 id,
-                label: def.map_or_else(|| prettify(&first), |d| d.label()),
+                label: def.map_or_else(|| prettify(&first), |d| d.label_for(&words)),
                 cat: def.map_or_else(|| category_of_word(&first), |d| d.cat),
                 src: Src::Native,
                 words,
@@ -920,7 +1075,7 @@ pub fn state_view(model: &Model, state: &'static State) -> View {
         let Some((key, o)) = model.options.get(*name).and_then(|o| canon_key(&o.value).map(|k| (k, o))) else { continue };
         keys.entry(key).or_default().controls.push(Control {
             id: format!("o:{name}"),
-            label: label.to_string(),
+            label: tr(label).to_string(),
             cat: if *name == "aim_key" { Category::Combat } else { Category::Action },
             src: Src::Option,
             words: vec![name.to_string()],
@@ -1029,7 +1184,7 @@ pub enum Conflict {
     /// One key carries two functions.
     TwoFunctions { key: String, labels: Vec<String> },
     /// One function is on two keys.
-    TwoKeys { keys: Vec<String>, label: String },
+    TwoKeys { keys: Vec<String>, label: String, action: String },
 }
 
 /// CONTRIBUTING rule 2 in a state: keys with more than one real function, and functions on more
@@ -1042,7 +1197,9 @@ pub fn conflicts_of(view: &View) -> Vec<Conflict> {
         return out;
     }
     let real = |c: &&Control| c.src == Src::Native && c.curated && !c.generated;
-    let mut by_control: Vec<(String, String, BTreeSet<String>)> = Vec::new();
+    // By action, not by control: R for the grab and T for the reload are two functions, although the
+    // game had both on one button.
+    let mut by_action: Vec<(String, BTreeSet<String>)> = Vec::new();
     for (key, slot) in &view.keys {
         let cs: Vec<&Control> = slot.controls.iter().filter(real).collect();
         // controls that share a line are one button
@@ -1064,18 +1221,24 @@ pub fn conflicts_of(view: &View) -> Vec<Conflict> {
         }
         if !is_internal_key(key) {
             for c in cs {
-                match by_control.iter_mut().find(|x| x.0 == c.id) {
-                    Some(x) => {
-                        x.2.insert(key.clone());
+                for a in c.words.iter().filter_map(|w| action_of(w)) {
+                    match by_action.iter_mut().find(|x| x.0 == a) {
+                        Some(x) => {
+                            x.1.insert(key.clone());
+                        }
+                        None => by_action.push((a, BTreeSet::from([key.clone()]))),
                     }
-                    None => by_control.push((c.id.clone(), c.label.clone(), BTreeSet::from([key.clone()]))),
                 }
             }
         }
     }
-    for (_, label, keys) in by_control {
-        if keys.len() > 1 {
-            out.push(Conflict::TwoKeys { keys: keys.into_iter().collect(), label });
+    // Several actions of one control on the same two keys: said once.
+    let mut said: Vec<(String, BTreeSet<String>)> = Vec::new();
+    for (action, keys) in by_action {
+        let control = control_of_word(&action).map_or(action.clone(), |d| d.id.to_string());
+        if keys.len() > 1 && !said.contains(&(control.clone(), keys.clone())) {
+            said.push((control, keys.clone()));
+            out.push(Conflict::TwoKeys { keys: keys.into_iter().collect(), label: prettify(&action), action });
         }
     }
     out
@@ -1097,29 +1260,29 @@ pub fn missing_requirements(model: &Model) -> Vec<Missing> {
     for c in CONTROLS {
         let Some(req) = c.required else { continue };
         let v = view(state(req).unwrap().id);
-        let id = format!("n:{}", c.id);
-        if !has(&v, &|x| x.id == id) {
+        // By the action, however it comes: the game's own key, a line of the section, a hold.
+        if !bound_actions(model, &v).contains(c.words[0]) {
             out.push(Missing { id: c.id.into(), label: c.label(), state: v.state.id });
         }
     }
     let foot = view("foot");
     for (g, label) in [("@LS_UP", "Move forward"), ("@LS_DOWN", "Move backward"), ("@LS_LEFT", "Move left"), ("@LS_RIGHT", "Move right")] {
         if !has(&foot, &|x| x.src == Src::Section && x.words.iter().any(|w| w.to_ascii_uppercase().contains(g))) {
-            out.push(Missing { id: g.into(), label: label.into(), state: "foot" });
+            out.push(Missing { id: g.into(), label: tr(label).into(), state: "foot" });
         }
     }
     let car = view("car");
     for (g, label) in [("@STEER_LEFT", "Steer left"), ("@STEER_RIGHT", "Steer right")] {
         if !has(&car, &|x| x.src == Src::Section && x.words.iter().any(|w| w.to_ascii_uppercase().contains(g))) {
-            out.push(Missing { id: g.into(), label: label.into(), state: "car" });
+            out.push(Missing { id: g.into(), label: tr(label).into(), state: "car" });
         }
     }
-    let acts = |x: &Control, f: &dyn Fn(&str) -> bool| x.words.iter().any(|w| action_of(w).is_some_and(|a| f(&a)));
-    if !has(&car, &|x| acts(x, &|a| a.starts_with("VEH_ACCELERATE"))) {
-        out.push(Missing { id: "accelerate".into(), label: "Accelerate".into(), state: "car" });
+    let acts = bound_actions(model, &car);
+    if !acts.iter().any(|a| a.starts_with("VEH_ACCELERATE")) {
+        out.push(Missing { id: "accelerate".into(), label: tr("Accelerate").into(), state: "car" });
     }
-    if !has(&car, &|x| acts(x, &|a| a == "VEH_BRAKE" || a == "VEH_CAR_BRAKE")) {
-        out.push(Missing { id: "brake".into(), label: "Brake".into(), state: "car" });
+    if !acts.contains("VEH_BRAKE") && !acts.contains("VEH_CAR_BRAKE") {
+        out.push(Missing { id: "brake".into(), label: tr("Brake").into(), state: "car" });
     }
     out
 }
@@ -1141,25 +1304,46 @@ pub struct Warning {
     pub key: Option<String>,
     pub line: Option<usize>,
     pub text: String,
+    /// `text` without the state's name.
+    pub what: String,
+    /// The keys it is about, and the action nothing is bound to: what a fix needs.
+    pub keys: Vec<String>,
+    pub action: Option<String>,
+}
+
+/// The same problem in several states, once: (its text without the state, the states, the first one).
+pub fn grouped(warnings: &[Warning]) -> Vec<(String, Vec<&'static str>, Warning)> {
+    let mut out: Vec<(String, Vec<&'static str>, Warning)> = Vec::new();
+    for w in warnings {
+        let label = w.state.and_then(state).map(|s| s.label);
+        match out.iter_mut().find(|o| o.0 == w.what && o.2.kind == w.kind) {
+            Some(o) => o.1.extend(label),
+            None => out.push((w.what.clone(), label.into_iter().collect(), w.clone())),
+        }
+    }
+    out
 }
 
 /// Everything wrong with a file, as short readable lines.
 pub fn warnings(model: &Model) -> Vec<Warning> {
-    let mut out: Vec<Warning> = model.issues.iter().map(|(l, t)| Warning { kind: WarnKind::Syntax, state: None, key: None, line: Some(*l), text: t.clone() }).collect();
+    let mut out: Vec<Warning> = model.issues.iter().map(|(l, t)| Warning { kind: WarnKind::Syntax, state: None, key: None, line: Some(*l), text: t.clone(), what: t.clone(), keys: Vec::new(), action: None }).collect();
     for s in STATES {
         for c in conflicts_of(&state_view(model, s)) {
-            let (key, text) = match c {
-                Conflict::TwoFunctions { key, labels } => (Some(key.clone()), format!("{}: {} carries {}", s.label, key_label(&key), labels.join(" and "))),
-                Conflict::TwoKeys { keys, label } => {
-                    (None, format!("{}: {label} is on {}", s.label, keys.iter().map(|k| key_label(k)).collect::<Vec<_>>().join(" and ")))
+            let and = format!(" {} ", tr("and"));
+            let (key, what, keys, action) = match c {
+                Conflict::TwoFunctions { key, labels } => (Some(key.clone()), tf("{} does two things at once: {}", &[&key_label(&key), &labels.join(&and)]), vec![key], None),
+                Conflict::TwoKeys { keys, label, action } => {
+                    (None, tf("{} is on more than one key: {}", &[&label, &keys.iter().map(|k| key_label(k)).collect::<Vec<_>>().join(&and)]), keys, Some(action))
                 }
             };
-            out.push(Warning { kind: WarnKind::Conflict, state: Some(s.id), key, line: None, text });
+            out.push(Warning { kind: WarnKind::Conflict, state: Some(s.id), key, line: None, text: format!("{}: {what}", tr(s.label)), what, keys, action });
         }
     }
     for m in missing_requirements(model) {
         let label = state(m.state).map_or(m.state, |s| s.label);
-        out.push(Warning { kind: WarnKind::Missing, state: Some(m.state), key: None, line: None, text: format!("{label}: nothing is bound to {}", m.label) });
+        let what = tf("No key does this: {}", &[&m.label]);
+        let action = control_by_id(&m.id).map(|c| c.words[0].to_string());
+        out.push(Warning { kind: WarnKind::Missing, state: Some(m.state), key: None, line: None, text: format!("{}: {what}", tr(label)), what, keys: Vec::new(), action });
     }
     out
 }
@@ -1236,6 +1420,64 @@ mod tests {
         for bad in ["double:tap:X", "hold:double:X", "double:layer:a", "key:F33", "repeat(0-5):X", "repeat(5-5):tap:X", "repeat(5-5):pad:A", "toggle:tap:X", "hold:short:X", "tap(5-1):X", "@NOPE", "key:Win", "pad:ZZ", "A*x", "weapon:0", "layer:", "bad-name"] {
             assert!(check_word(bad, &g).is_some(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_function_on_a_hold_is_not_missing_and_no_key_for_it_is() {
+        let d = Doc::parse(crate::editor::default_ini());
+        let missing = |d: &Doc| missing_requirements(&Model::build(d)).into_iter().map(|m| m.id).collect::<Vec<_>>();
+        assert!(missing(&d).is_empty(), "{:?}", missing(&d));
+        let sprint = Model::build(&d).native.iter().find(|n| n.words.iter().any(|w| w == "SPRINT")).unwrap().key.clone();
+        let none = super::super::ops::clear_native_words(&d, &sprint, &["SPRINT".into()]).unwrap().0;
+        assert_eq!(missing(&none), ["sprint"]);
+        let held = super::super::ops::place_action(&none, "foot", "Z", "SPRINT", Press::Hold, true).unwrap().0;
+        assert!(missing(&held).is_empty(), "{:?}", missing(&held));
+        for p in super::super::presets::PRESETS {
+            let text = crate::ui::builtin_preset(&format!("builtin:{}", p.id)).unwrap().1;
+            assert!(missing(&Doc::parse(&text)).is_empty(), "{}: {:?}", p.id, missing(&Doc::parse(&text)));
+        }
+    }
+
+    #[test]
+    fn what_a_key_is_for_comes_before_the_extras() {
+        let m = Model::build(&Doc::parse(crate::editor::default_ini()));
+        for st in STATES {
+            for (key, slot) in &state_view(&m, st).keys {
+                let rows = key_rows(&m, slot);
+                let count: usize = rows.iter().map(|r| if let RowKind::Also(a) = &r.kind { a.len() } else { 1 }).sum();
+                let (main, extra) = split_extras(st, key, rows);
+                assert_eq!(main.len() + extra.len(), count, "{} {key}", st.id);
+            }
+        }
+        let view = state_view(&m, state("foot").unwrap());
+        let (main, _) = split_extras(state("foot").unwrap(), "Space", key_rows(&m, &view.keys["Space"]));
+        assert_eq!(main.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(), [RowKind::Action("JUMP".into())]);
+        // The one a keycap names.
+        let cap = |st: &str, key: &str| {
+            let st = state(st).unwrap();
+            let (main, _) = split_extras(st, key, key_rows(&m, &state_view(&m, st).keys[key]));
+            match &headline(st, &main).unwrap().kind {
+                RowKind::Action(a) => a.clone(),
+                k => format!("{k:?}"),
+            }
+        };
+        assert_eq!([cap("foot", "Mouse2"), cap("foot", "R"), cap("car", "H")], ["AIM", "RELOAD", "VEH_HEADLIGHT_NEXT"]);
+        assert!(cap("car", "W").contains("ACCELERATE"), "{}", cap("car", "W"));
+    }
+
+    #[test]
+    fn splitting_a_button_is_not_a_conflict() {
+        // The grab on R and the reload on T: two functions on two keys, each named for what it does.
+        let one = Model::build(&Doc::parse("[foot]\n[native]\nR = MELEE_GRAPPLE\nT = RELOAD\n"));
+        let v = state_view(&one, state("foot").unwrap());
+        assert!(conflicts_of(&v).is_empty(), "{:?}", conflicts_of(&v));
+        assert_eq!(primary(&v.keys["R"]).unwrap().label, "Melee grapple");
+        // The same action on both is one, said once for all the states it shows in.
+        let two = Model::build(&Doc::parse("[foot]\n[native]\nR = RELOAD MELEE_FIRE\nT = RELOAD MELEE_FIRE\n"));
+        assert_eq!(conflicts_of(&state_view(&two, state("foot").unwrap())).len(), 1);
+        let all = warnings(&two);
+        let n = grouped(&all).iter().filter(|g| g.0.contains("Reload")).map(|g| g.1.len()).collect::<Vec<_>>();
+        assert!(n.len() == 1 && n[0] > 1, "{n:?}");
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::str::FromStr;
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
+use crate::i18n::{tf, tr};
+
 /// What a hotkey does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -36,14 +38,14 @@ pub fn normalize(input: &str) -> Result<String, String> {
             continue;
         }
         if key.is_some() {
-            return Err("Use one key with the modifiers.".into());
+            return Err(tr("Use one key with the modifiers.").into());
         }
         let up = part.to_ascii_uppercase();
         let ok = (up.len() == 1 && up.chars().all(|c| c.is_ascii_alphanumeric()))
             || up.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n))
             || ["HOME", "END", "INSERT", "DELETE", "PAGEUP", "PAGEDOWN", "PAUSE"].contains(&up.as_str());
         if !ok {
-            return Err(format!("{part} can't be a hotkey key: use a letter, a digit or F1 to F24."));
+            return Err(tf("{} can't be a hotkey key: use a letter, a digit or F1 to F24.", &[&part]));
         }
         key = Some(match up.as_str() {
             "PAGEUP" => "PageUp".into(),
@@ -56,9 +58,9 @@ pub fn normalize(input: &str) -> Result<String, String> {
             _ => up,
         });
     }
-    let key = key.ok_or("Add a key as well as the modifiers.")?;
+    let key = key.ok_or_else(|| tr("Add a key as well as the modifiers.").to_string())?;
     if mods.is_empty() && !key.starts_with('F') {
-        return Err("Add Ctrl, Alt or Shift: a bare key would stop working everywhere else.".into());
+        return Err(tr("Add Ctrl, Alt or Shift: a bare key would stop working everywhere else.").into());
     }
     let order = ["Ctrl", "Alt", "Shift", "Super"];
     let mut out: Vec<String> = order.iter().filter(|m| mods.contains(m)).map(|m| m.to_string()).collect();
@@ -130,7 +132,7 @@ impl Hotkeys {
                 }
             };
             if self.actions.contains_key(&hk.id()) {
-                self.failed.insert(text.clone(), "Another hotkey here uses the same keys.".into());
+                self.failed.insert(text.clone(), tr("Another hotkey here uses the same keys.").into());
                 continue;
             }
             match m.register(hk) {
@@ -139,7 +141,7 @@ impl Hotkeys {
                     self.actions.insert(hk.id(), action.clone());
                 }
                 Err(_) => {
-                    self.failed.insert(text.clone(), "Another program already uses these keys.".into());
+                    self.failed.insert(text.clone(), tr("Another program already uses these keys.").into());
                 }
             }
         }

@@ -12,7 +12,7 @@ By Kenney (www.kenney.nl), public domain (Creative Commons Zero). License text:
 
 ## The bindings editor: ClearW0lf's truekeys editor, GPL-3.0-or-later
 
-The app's Bindings tab (`installer/src/editor/`) is ported from ClearW0lf's truekeys keybind
+The app's Controls tab (`installer/src/editor/`) is ported from ClearW0lf's truekeys keybind
 editor, a JavaScript editor for `truekeys.ini` released under the GNU GPL version 3 or later and
 used here under version 3: its lossless ini handling, the per-state model of what each key does, its
 edits, presets and checks, the keyboard layout data, and the way saves while the game runs hold

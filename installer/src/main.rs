@@ -6,7 +6,7 @@
 mod app;
 mod core;
 mod i18n;
-#[allow(dead_code)] // filled in step by step; the Bindings tab uses it
+#[allow(dead_code)] // filled in step by step; the Controls tab uses it
 mod editor;
 mod ini;
 #[cfg(windows)]
@@ -71,7 +71,7 @@ fn main() -> eframe::Result<()> {
             // Windows and X11 show this; Wayland's taskbar uses the desktop entry (Settings adds it).
             .with_icon(ui::logo::window_icon())
             .with_inner_size([1600.0, 960.0])
-            .with_min_inner_size([980.0, 640.0]),
+            .with_min_inner_size([1060.0, 640.0]),
         // No dithering: its noise moves image pixels by a level (the logo is drawn pixel for
         // pixel, src/ui/logo.rs), and the UI's flat colours have no banding for it to hide.
         dithering: false,

@@ -12,6 +12,7 @@ use super::files::{atomic_write, read_text};
 use super::game::{self, Verdict};
 use super::backups;
 use crate::editor::swap;
+use crate::i18n::{tf, tr, trn};
 
 /// What to write and how.
 #[derive(Clone)]
@@ -50,36 +51,36 @@ impl Outcome {
             return (format!("{n}: {e}"), false);
         }
         if !self.changed && self.staged.is_none() {
-            return (format!("{n}: already in place."), true);
+            return (tf("{}: already in place.", &[n]), true);
         }
         if self.rolled_back {
             let first = match &self.verdict {
                 Some(Verdict::Problems(notes)) => notes.first().map(|s| format!(" ({s})")).unwrap_or_default(),
                 _ => String::new(),
             };
-            return (format!("{n}: truekeys found problems in the new file, so the old one was put back{first}."), false);
+            return (tf("{}: truekeys found problems in the new file, so the old one was put back{}.", &[n, &first]), false);
         }
         let waiting = self.native_added.len() + self.native_removed.len();
         let mut t = match (&self.staged, self.verdict.is_some()) {
-            (Some(_), _) => format!("{n}: saved. {waiting} native key change{} wait{} until the game closes.", plural(waiting), if waiting == 1 { "s" } else { "" }),
-            (None, true) => format!("{n}: saved and live in the game."),
-            (None, false) => format!("{n}: saved."),
+            (Some(_), _) => format!("{} {}", tf("{}: saved.", &[n]), trn(waiting, "One change waits until the game closes.", "{} changes wait until the game closes.")),
+            (None, true) => tf("{}: saved and live in the game.", &[n]),
+            (None, false) => tf("{}: saved.", &[n]),
         };
         match &self.verdict {
-            Some(Verdict::Clean) => t.push_str(" truekeys read it with no problems."),
+            Some(Verdict::Clean) => {}
             Some(Verdict::Problems(notes)) => {
-                t.push_str(&format!(" truekeys reported {} problem line{}.", notes.len(), plural(notes.len())));
+                t.push(' ');
+                t.push_str(&trn(notes.len(), "truekeys reported a problem line.", "truekeys reported {} problem lines."));
                 return (t, false);
             }
-            Some(Verdict::NoAnswer) => t.push_str(" truekeys didn't confirm it yet."),
+            Some(Verdict::NoAnswer) => {
+                t.push(' ');
+                t.push_str(tr("truekeys didn't confirm it yet."));
+            },
             None => {}
         }
         (t, true)
     }
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }
 
 /// Writes `req.text` to the game folder's truekeys.ini (see the module notes). Blocks while
@@ -97,7 +98,7 @@ pub fn apply(req: &Request) -> Outcome {
     }
     if current.is_some() {
         if let Err(e) = backups::create(&ini, &req.backups_dir, &format!("before-{}", req.label)) {
-            out.error = Some(format!("couldn't back up truekeys.ini first ({e}); nothing was written"));
+            out.error = Some(tf("couldn't back up truekeys.ini first ({}); nothing was written", &[&e]));
             return out;
         }
         backups::prune(&req.backups_dir, req.backups_keep);
@@ -107,7 +108,7 @@ pub fn apply(req: &Request) -> Outcome {
         out.error = Some(if e.kind() == std::io::ErrorKind::PermissionDenied {
             "Windows wouldn't let the app write truekeys.ini (a game in Program Files may need the app run as administrator)".into()
         } else {
-            format!("couldn't write truekeys.ini ({e})")
+            tf("couldn't write truekeys.ini ({})", &[&e])
         });
         return out;
     }

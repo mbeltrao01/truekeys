@@ -46,6 +46,37 @@ pub static PRESETS: &[Preset] = &[
     },
 ];
 
+/// `target` (a built-in preset's text) with the person's own settings from `current`: the values in
+/// [options] and [mouse] they changed and the preset doesn't. A preset is about keys, so the keys
+/// there (`..._key`) are the preset's; speeds, times, the log and VODKA's switch stay.
+pub fn keep_personal(target: &str, current: &str) -> String {
+    let (t, c) = (Doc::parse(target), Doc::parse(current));
+    let (tm, cm, dm) = (Model::build(&t), Model::build(&c), Model::build(&Doc::parse(crate::editor::default_ini())));
+    let mut out = t;
+    for (section, cur, tgt, def) in [("options", &cm.options, &tm.options, &dm.options), ("mouse", &cm.mouse, &tm.mouse, &dm.mouse)] {
+        for (k, v) in cur.iter().filter(|(k, _)| !k.ends_with("_key")) {
+            let untouched = matches!((tgt.get(k), def.get(k)), (Some(a), Some(b)) if a.value == b.value);
+            if untouched && tgt[k].value != v.value {
+                if let Ok((d, _)) = set_option(&out, section, k, &v.value) {
+                    out = d;
+                }
+            }
+        }
+    }
+    out.text()
+}
+
+/// `target` (one of the person's presets) with how the game runs taken from `current`: under VODKA or
+/// not is about the computer, not the preset.
+pub fn keep_host(target: &str, current: &str) -> String {
+    let d = Doc::parse(target);
+    let (t, c) = (Model::build(&d), Model::build(&Doc::parse(current)));
+    match (t.option("vodka"), c.option("vodka")) {
+        (a, Some(b)) if a != Some(b) => set_option(&d, "options", "vodka", b).map_or_else(|_| target.to_string(), |r| r.0.text()),
+        _ => target.to_string(),
+    }
+}
+
 /// What applying a preset did.
 pub struct Applied {
     pub doc: Doc,
@@ -353,6 +384,24 @@ pub fn apply(id: &str, doc: &Doc, default: &Doc) -> Result<Applied, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preset_keeps_the_persons_own_settings() {
+        let def = Doc::parse(crate::editor::default_ini());
+        let near = apply("near", &def, &def).unwrap().doc.text();
+        let mut mine = def.clone();
+        for (s, k, v) in [("options", "vodka", "on"), ("options", "log", "on"), ("options", "hold_ms", "300"), ("options", "pressure_key", "F9"), ("mouse", "sensitivity", "1.5"), ("mouse", "heli_steer", "off")] {
+            mine = set_option(&mine, s, k, v).unwrap().0;
+        }
+        let m = Model::build(&Doc::parse(&keep_personal(&near, &mine.text())));
+        let n = Model::build(&Doc::parse(&near));
+        assert_eq!((m.option("vodka"), m.option("log"), m.option("hold_ms"), m.mouse_option("sensitivity")), (Some("on"), Some("on"), Some("300"), Some("1.5")));
+        // The preset's own: its keys, and what it sets itself.
+        assert_eq!((m.option("pressure_key"), m.mouse_option("heli_steer")), (n.option("pressure_key"), n.mouse_option("heli_steer")));
+        assert_eq!(keep_personal(&near, crate::editor::default_ini()), near);
+        assert!(keep_host(crate::editor::default_ini(), &mine.text()).contains("vodka = on"));
+        assert_eq!(keep_host(&mine.text(), &mine.text()), mine.text());
+    }
     use crate::editor::ops::key_function;
 
     fn applied(id: &str) -> Applied {

@@ -41,6 +41,8 @@ pub struct Settings {
     pub pending_since: u64,
     /// The app's language: auto (the system's), en or pt.
     pub language: String,
+    /// Show the names truekeys.ini uses and the options that need them.
+    pub advanced: bool,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             pending_label: String::new(),
             pending_since: 0,
             language: "auto".into(),
+            advanced: false,
         }
     }
 }
@@ -89,6 +92,7 @@ impl Settings {
                 "active_profile" => s.active_profile = v.to_string(),
                 "pending_label" => s.pending_label = v.to_string(),
                 "pending_since" => s.pending_since = v.parse().unwrap_or(0),
+                "advanced" => s.advanced = on(v).unwrap_or(s.advanced),
                 "language" if ["auto", "en", "pt"].contains(&v) => s.language = v.to_string(),
                 _ => {}
             }
@@ -101,7 +105,7 @@ impl Settings {
         format!(
             "# truekeys app settings (the app rewrites this file)\n\
              game_folder = {}\nverify_swap = {}\nauto_rollback = {}\nbackups_keep = {}\n\
-             cycle_hotkey = {}\npanic_hotkey = {}\nactive_profile = {}\npending_label = {}\npending_since = {}\nlanguage = {}\n",
+             cycle_hotkey = {}\npanic_hotkey = {}\nactive_profile = {}\npending_label = {}\npending_since = {}\nlanguage = {}\nadvanced = {}\n",
             self.game_folder,
             b(self.verify_swap),
             b(self.auto_rollback),
@@ -111,7 +115,8 @@ impl Settings {
             self.active_profile,
             self.pending_label.replace(['\r', '\n'], " "),
             self.pending_since,
-            self.language
+            self.language,
+            b(self.advanced)
         )
     }
 
@@ -155,12 +160,14 @@ mod tests {
         s.auto_rollback = false;
         s.backups_keep = 20;
         s.language = "pt".into();
+        s.advanced = true;
         s.pending_label = "Driving\n(native part)".into();
         let back = Settings::parse(&s.text());
         assert_eq!(back.game_folder, s.game_folder);
         assert!(!back.auto_rollback);
         assert_eq!(back.backups_keep, 20);
         assert_eq!(back.language, "pt");
+        assert!(back.advanced);
         assert_eq!(Settings::parse("language = xx\n").language, "auto");
         assert_eq!(back.pending_label, "Driving (native part)");
         let odd = Settings::parse("backups_keep = 1\nverify_swap = maybe\nnonsense\n");

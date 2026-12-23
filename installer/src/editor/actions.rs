@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use super::labels::{prettify_raw, Category};
+use crate::i18n::{fold, tf};
 
 #[derive(Clone, Debug)]
 pub struct ActionInfo {
@@ -16,6 +17,9 @@ pub struct ActionInfo {
     /// As truekeys.ini writes it: the INPUT_ name without INPUT_, or ID_<HEX> for unnamed ones.
     pub name: String,
     pub label: String,
+    /// The Portuguese label and what it does (actions_pt.tsv); empty when there is none.
+    label_pt: &'static str,
+    about_pt: &'static str,
     pub cat: Category,
     /// Where it works ("foot", "vehicle", "menu", "minigame", ..., or "any").
     pub context: String,
@@ -25,6 +29,31 @@ pub struct ActionInfo {
     pub named: bool,
     /// Whether the console control set has a control for it (from a static export of the game).
     pub control: GameControl,
+}
+
+impl ActionInfo {
+    /// The label in the app's language.
+    pub fn label(&self) -> String {
+        if crate::i18n::pt() {
+            if !self.label_pt.is_empty() {
+                return self.label_pt.to_string();
+            }
+            if let Some(id) = self.label.strip_prefix("Unnamed ") {
+                return tf("Unnamed action {}", &[&id]);
+            }
+        }
+        self.label.clone()
+    }
+
+    /// What it does, in the app's language (empty when nothing is known).
+    pub fn about(&self) -> &str {
+        if crate::i18n::pt() { self.about_pt } else { &self.purpose }
+    }
+
+    /// Usable: it has a name, and the game has a control for it.
+    pub fn usable(&self) -> bool {
+        self.named && self.control != GameControl::None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +69,8 @@ pub enum GameControl {
 
 static TABLE: &str = include_str!("../../../data/actions.tsv");
 static LABELS: &str = include_str!("actions.tsv");
+/// name, label, what it does (only where the label doesn't say it all).
+static PORTUGUESE: &str = include_str!("actions_pt.tsv");
 
 fn category(s: &str) -> Category {
     match s {
@@ -73,6 +104,13 @@ pub fn all() -> &'static [ActionInfo] {
                 labels.insert(index, (f[2].to_string(), category(f[3]), f[4].to_string(), f[5].to_string(), control));
             }
         }
+        let portuguese: BTreeMap<&str, (&str, &str)> = PORTUGUESE
+            .lines()
+            .filter_map(|l| {
+                let mut f = l.split('\t');
+                Some((f.next()?, (f.next()?, f.next().unwrap_or(""))))
+            })
+            .collect();
         let mut out = Vec::new();
         for line in TABLE.lines() {
             let f: Vec<&str> = line.split('\t').collect();
@@ -84,7 +122,8 @@ pub fn all() -> &'static [ActionInfo] {
                 continue;
             }
             let (label, cat, context, purpose, control) = known.unwrap_or_else(|| (prettify_raw(&name), Category::Other, "any".into(), String::new(), GameControl::Unknown));
-            out.push(ActionInfo { index, name, label, cat, context, purpose, named, control });
+            let (label_pt, about_pt) = portuguese.get(name.as_str()).copied().unwrap_or(("", ""));
+            out.push(ActionInfo { index, name, label, label_pt, about_pt, cat, context, purpose, named, control });
         }
         out
     })
@@ -106,18 +145,19 @@ pub fn find(name: &str) -> Option<&'static ActionInfo> {
 }
 
 /// The readable label of an action word (`ATTACK`, `ID_2A6`), when the catalogue knows it.
-pub fn label_of(name: &str) -> Option<&'static str> {
-    find(name).map(|a| a.label.as_str())
+pub fn label_of(name: &str) -> Option<String> {
+    find(name).map(ActionInfo::label)
 }
 
-/// Actions matching `query` (label, name or purpose; every word must match), the ones that work
+/// Actions matching `query` (label in either language, name or purpose; every word must match, accents
+/// don't count), the ones that work
 /// in one of `contexts` first.
 pub fn search(query: &str, contexts: &[&str]) -> Vec<&'static ActionInfo> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
+    let words: Vec<String> = query.split_whitespace().map(fold).collect();
     let mut hits: Vec<(u8, &ActionInfo)> = all()
         .iter()
         .filter(|a| {
-            let hay = format!("{} {} {} {}", a.label, a.name, a.purpose, a.context).to_ascii_lowercase();
+            let hay = fold(&format!("{} {} {} {} {} {}", a.label, a.label_pt, a.about_pt, a.name, a.purpose, a.context));
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .map(|a| {
@@ -125,7 +165,7 @@ pub fn search(query: &str, contexts: &[&str]) -> Vec<&'static ActionInfo> {
             (if here { 0 } else { 1 } + if a.named { 0 } else { 2 } + if a.control == GameControl::None { 4 } else { 0 }, a)
         })
         .collect();
-    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.label.cmp(&b.1.label)));
+    hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| fold(&a.1.label()).cmp(&fold(&b.1.label()))));
     hits.into_iter().map(|(_, a)| a).collect()
 }
 
@@ -154,6 +194,17 @@ mod tests {
         assert!(all().iter().all(|a| !a.purpose.contains("LShift") && !a.purpose.contains("native F")), "a description names a default key");
         assert_eq!(find("SELECT_WEAPON_SHOTGUN").unwrap().control, GameControl::None);
         assert_eq!(find("JUMP").unwrap().control, GameControl::Mapped);
+        // Portuguese: every action that can be picked has a label of its own; found without accents.
+        for a in all().iter().filter(|a| a.usable()) {
+            assert!(!a.label_pt.is_empty(), "no Portuguese label: {}", a.name);
+            assert!(!a.label_pt.contains(['|', '\t']) && !a.about_pt.contains(['|', '\t']), "{}", a.name);
+        }
+        assert!(search("camera", &["foot"]).iter().any(|a| a.name == "NEXT_CAMERA"));
+        assert!(search("recarregar", &["foot"]).iter().any(|a| a.name == "RELOAD"));
+        crate::i18n::TEST_PT.with(|t| t.set(true));
+        assert_eq!(find("RELOAD").unwrap().label(), "Recarregar");
+        assert_eq!(find("ID_34B").unwrap().label(), "Ação sem nome 34B");
+        crate::i18n::TEST_PT.with(|t| t.set(false));
         let s = search("accelerate", &["vehicle"]);
         assert!(s.iter().any(|a| a.name == "VEH_ACCELERATE"), "{:?}", s.iter().map(|a| &a.name).collect::<Vec<_>>());
     }

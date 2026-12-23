@@ -24,6 +24,29 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.0
+
+The app, made over so that nobody needs to know `truekeys.ini` to use it. The controls themselves
+are the ones of 0.9.1.
+
+- **Home** says where things stand: three steps to set up, then what to do next.
+- **Controls** (was Bindings): a key's functions in four cards, on press, tap, hold and double tap;
+  each can be moved, taken off or given another way of pressing. "Add" asks how the key is pressed,
+  then what it does, says which key does it now and moves it from there. A **List** view shows every
+  function and its key, and the usual ones without a key. What the game keeps on a button for
+  minigames and missions is folded away as "extra functions".
+- **Problems** appear once each, in plain words, with the button that fixes them.
+- **Presets** has its own tab, with what each ready-made one changes, key by key. Switching asks
+  first when your keys aren't saved as a preset, and no longer resets your mouse speeds, timings,
+  the log or the VODKA switch.
+- **Settings**: every mouse, timing, flight, menu and map option as a slider, switch or key.
+- **Help**: how it works, a tester that says whether a press counts as a tap, a hold or a double
+  tap, and what to check when something is wrong.
+- All of it in Portuguese too, the names of the game's actions included. The names `truekeys.ini`
+  uses show with **Advanced mode** (Settings).
+- A function on a tap, hold or double tap no longer counts as missing, and Reload with a melee move on
+  another key no longer counts as a conflict.
+
 ### 0.9.1
 
 - The fly's keys no longer come on for a moment after a menu closes, when the game reads every
@@ -93,7 +116,7 @@ Worked out from the open issues upstream. None of it has been tried in the game 
      zip doesn't bring that along.
    - **Linux:** `truekeys` (one file; make it executable first: right-click → Properties →
      *Allow executing*, or `chmod +x truekeys`).
-2. Run `truekeys`. On the **Install** tab press **Browse…** and pick the game folder (the one with the
+2. Run `truekeys`. On the **Home** tab press **Browse…** and pick the game folder (the one with the
    game's `.exe`). It checks that the game is the [supported build](#supported-build).
 3. Press **Install**.
 4. Start the game with your host the way you always do. truekeys is on for the whole session; to play
@@ -118,17 +141,17 @@ Without a window: `truekeys --install <game folder>` (also `--uninstall`, `--sta
 
 ### Changing your keys
 
-The **Bindings** tab of the same app edits `truekeys.ini` for you. Pick a player state on the left
+The **Controls** tab of the same app edits `truekeys.ini` for you. Pick a situation on the left
 (on foot, a vehicle, the menus); each key on the keyboard and mouse shows what it does there. Click
-a key to see all of it in the panel below, press **Change key** and then the new key, or drag one
-key onto another to swap them. **Save** writes the file (it backs up the old one first). While the
+a key to see all of it in the panel below: **Add** gives it a function on press, tap, hold or double
+tap, **Move** takes one to another key, and dragging one key onto another swaps them. **Save** writes the file (it backs up the old one first). While the
 game runs, saved changes go live within a second; changes to `[native]` keys wait until the game
 has closed and are written then, since changing those mid-game can crash it.
 
-**Presets** are sets of bindings to switch between: the Preset menu on the Bindings tab, or a
+**Presets** are sets of bindings to switch between: the **Presets** tab, or a
 global hotkey such as `Alt+F2`, also while you play. Switching puts that preset in the game's
-`truekeys.ini`; Save also updates the preset in use. The **Settings** tab manages your presets
-and has backups, mouse and timing options, and the switch for the run log. The app keeps its own
+`truekeys.ini`; Save also updates the preset in use. The **Settings** tab
+has backups, mouse and timing options, and the switch for the run log. The app keeps its own
 files (settings, presets, backups) in a `truekeys-data` folder beside the program and nowhere else:
 move or copy the two together. On Linux, the global hotkeys need X11 or XWayland (games under Wine
 use XWayland).
@@ -623,13 +646,13 @@ as `truekeys.ini.before-<n>`.
 
 ## How it works
 
-- **App** (`installer/`, egui; `truekeys.exe` / `truekeys`). Install tab: finds the game exe by SHA-256, keeps the game's FidelityFX
+- **App** (`installer/`, egui; `truekeys.exe` / `truekeys`). Home tab: finds the game exe by SHA-256, keeps the game's FidelityFX
   loader under another name and puts the runtime in its place (built with `--features standin`: a
   DLL whose entry starts truekeys and whose five exports jump to the original's), writes the icon
   library, writes or upgrades `truekeys.ini`. On Windows it reads the runtime from `truekeys.dll`
   beside itself (checked by SHA-256), hashes with the system's SHA-256 (CNG) and draws its window
   with the system's fonts, so it carries no other program, hash code or font data of its own; the
-  Linux app is one file with everything inside. Bindings tab (`installer/src/editor/`, the editor
+  Linux app is one file with everything inside. Controls tab (`installer/src/editor/`, the editor
   logic, and `installer/src/ui/`): keeps `truekeys.ini` as its lines, so edits change only the lines
   they touch and comments, order and line endings stay; shows what each key does per player state
   (sections, their parents and `[native]`); checks the file the way the runtime's parser does.

@@ -7,6 +7,8 @@
 //! Ported from ClearW0lf's truekeys editor (GPL-3.0-or-later, used here under GPL-3.0), updated for
 //! the current default truekeys.ini.
 
+use crate::i18n::{tf, tr};
+
 /// What a binding is for; it picks the keycap's colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
@@ -68,6 +70,13 @@ impl ControlDef {
     pub fn label(&self) -> String {
         prettify(self.words[0])
     }
+
+    /// The label for a key that carries only `words` of it: the control's own when its first action is
+    /// among them, else the first one there is (R with only the grab isn't "Reload").
+    pub fn label_for(&self, words: &[String]) -> String {
+        let names: Vec<String> = words.iter().filter_map(|w| super::model::action_of(w)).collect();
+        if names.is_empty() || names.iter().any(|n| n == self.words[0]) { self.label() } else { prettify(&names[0]) }
+    }
 }
 
 use Category::*;
@@ -77,7 +86,7 @@ pub static CONTROLS: &[ControlDef] = &[
     c("jump", Move, &["JUMP"], Some("foot")),
     c("crouch", Move, &["DUCK", "DIVE"], None),
     c("rest", Action, &["DYNAMIC_REST_SCENARIO"], None),
-    c("sprint", Move, &["SPRINT", "VEH_PUSHBIKE_SPRINT_ALT"], None),
+    c("sprint", Move, &["SPRINT", "VEH_PUSHBIKE_SPRINT_ALT"], Some("foot")),
     c("enter_exit", Vehicle, &["ENTER", "QUICK_SWAP_WEAPON", "PARACHUTE_DETACH", "VEH_EXIT"], Some("foot")),
     c("interact", Action, &["CONTEXT", "CONTEXT_Y", "LOOT", "TALK", "INTERACT_LOCKON_Y", "DYNAMIC_SCENARIO"], Some("foot")),
     c("pickup", Action, &["PICKUP"], None),
@@ -150,7 +159,7 @@ pub fn control_by_id(id: &str) -> Option<&'static ControlDef> {
 
 /// The readable name and category of a `@GROUP` used in a section.
 pub fn group_label(word: &str) -> Option<(&'static str, Category)> {
-    Some(match word.to_ascii_uppercase().as_str() {
+    let (label, cat) = match word.to_ascii_uppercase().as_str() {
         "@LS_UP" => ("Move forward", Move),
         "@LS_DOWN" => ("Move backward", Move),
         "@LS_LEFT" => ("Move left", Move),
@@ -166,7 +175,8 @@ pub fn group_label(word: &str) -> Option<(&'static str, Category)> {
         "@ACCEPT" => ("Accept", Menu),
         "@BACK" => ("Back", Menu),
         _ => return None,
-    })
+    };
+    Some((tr(label), cat))
 }
 
 /// "VEH_PUSHBIKE_FRONT_BRAKE" -> "Pushbike front brake".
@@ -174,7 +184,7 @@ pub fn prettify(word: &str) -> String {
     let bare = word.trim_start_matches("INPUT_");
     let bare = bare.split('*').next().unwrap_or(bare);
     if let Some(l) = super::actions::label_of(bare) {
-        return l.to_string();
+        return l;
     }
     prettify_raw(word)
 }
@@ -191,7 +201,7 @@ pub fn prettify_raw(word: &str) -> String {
         }
     }
     if let Some(hex) = w.strip_prefix("ID_").filter(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_hexdigit())) {
-        return format!("Unnamed action {}", hex.to_ascii_uppercase());
+        return tf("Unnamed action {}", &[&hex.to_ascii_uppercase()]);
     }
     let s = w.to_ascii_lowercase().replace('_', " ");
     let s = s.trim();

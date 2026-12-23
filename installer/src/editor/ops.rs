@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::doc::{format_bind, Doc};
 use super::keys::{canon_key, key_eq, key_label};
 use super::labels::{class_of_word, control_by_id, prettify};
-use super::model::{action_of, alias_target, key_option_in, primary, state, state_view, Control, Model, Row, RowKind, RowSrc, Src, State, KEY_OPTIONS};
+use super::model::{action_of, alias_target, check_word, key_option_in, key_rows, strip_timing, Press, primary, state, state_view, Control, Model, Row, RowKind, RowSrc, Src, State, KEY_OPTIONS};
+
+use crate::i18n::{tf, tr, trn};
 
 /// The edited document and notes for the person.
 pub type OpResult = Result<(Doc, Vec<String>), String>;
@@ -48,7 +50,7 @@ pub fn set_bind(doc: &Doc, section: &str, key: &str, value: &str) -> OpResult {
         d.edit_bind(b.idx, None, Some(value))?;
         return Ok((d, Vec::new()));
     }
-    let at = end_of_section(doc, section).ok_or_else(|| format!("no [{section}] section in this file"))?;
+    let at = end_of_section(doc, section).ok_or_else(|| tf("This file has no [{}] section", &[&section]))?;
     d.insert_lines(at, &[format_bind(&k, value)]);
     Ok((d, Vec::new()))
 }
@@ -69,10 +71,10 @@ pub enum AddTo {
 /// line (or a new one); the action leaves any other key's [native] line, since the game takes
 /// one key per action.
 pub fn add_action(doc: &Doc, state_id: &str, key: &str, action: &str, to: AddTo) -> OpResult {
-    let k = canon_key(key).ok_or_else(|| format!("\"{key}\" is not a key the game knows"))?;
+    let k = canon_key(key).ok_or_else(|| tf("“{}” is not a key the game knows", &[&key]))?;
     let word = action.trim().trim_start_matches("INPUT_").to_string();
     if word.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(format!("\"{action}\" is not an action name"));
+        return Err(tf("“{}” is not an action name", &[&action]));
     }
     let up = word.to_ascii_uppercase();
     let m = Model::build(doc);
@@ -89,13 +91,13 @@ pub fn add_action(doc: &Doc, state_id: &str, key: &str, action: &str, to: AddTo)
                     } else {
                         d.edit_bind(n.idx, None, Some(&keep.join(" ")))?;
                     }
-                    notes.push(format!("{} was on {}: moved, the game takes one key per native action", prettify(&word), key_label(&n.key)));
+                    notes.push(tf("{} left {}: the game takes one key for each action", &[&prettify(&word), &key_label(&n.key)]));
                 }
             }
             let m = Model::build(&d);
             if let Some(n) = m.native.iter().rev().find(|n| key_eq(&n.key, &k) && !n.generated) {
                 if n.words.iter().any(|w| action_of(w).as_deref() == Some(up.as_str())) {
-                    return Ok((doc.clone(), vec![format!("{} already has it", key_label(&k))]));
+                    return Ok((doc.clone(), vec![tf("{} already does that", &[&key_label(&k)])]));
                 }
                 let value = format!("{} {word}", n.words.join(" "));
                 d.edit_bind(n.idx, None, Some(&value))?;
@@ -103,13 +105,13 @@ pub fn add_action(doc: &Doc, state_id: &str, key: &str, action: &str, to: AddTo)
                 let at = m.native.iter().filter(|n| !n.generated).map(|n| n.idx + 1).max().or_else(|| end_of_section(&d, "native")).ok_or("this file has no [native] section")?;
                 d.insert_lines(at, &[format_bind(&k, &word)]);
             }
-            notes.push("Native keys change when the game starts: restart it to use this one.".into());
+            notes.push(tr("This one starts working the next time you open the game.").into());
         }
         AddTo::Section => {
             let st = state(state_id).ok_or("unknown state")?;
             let own = st.sections[0];
             if m.section(own).is_none() {
-                return Err(format!("this file has no [{own}] section"));
+                return Err(tf("This file has no [{}] section", &[&own]));
             }
             let mine = m.section(own).and_then(|s| s.binds.iter().rev().find(|b| key_eq(&b.key, &k)).cloned());
             let mut words: Vec<String> = match &mine {
@@ -121,7 +123,7 @@ pub fn add_action(doc: &Doc, state_id: &str, key: &str, action: &str, to: AddTo)
                 }
             };
             if words.iter().any(|w| action_of(w).as_deref() == Some(up.as_str())) {
-                return Ok((doc.clone(), vec![format!("{} already does that here", key_label(&k))]));
+                return Ok((doc.clone(), vec![tf("{} already does that", &[&key_label(&k)])]));
             }
             words.push(word);
             let (nd, n) = set_bind(&d, own, &k, &words.join(" "))?;
@@ -163,9 +165,9 @@ pub fn set_option(doc: &Doc, section: &str, key: &str, value: &str) -> OpResult 
         d.edit_bind(o.idx, None, Some(value))?;
         return Ok((d, Vec::new()));
     }
-    let at = end_of_section(doc, section).ok_or_else(|| format!("no [{section}] section in this file"))?;
+    let at = end_of_section(doc, section).ok_or_else(|| tf("This file has no [{}] section", &[&section]))?;
     d.insert_lines(at, &[format_bind(key, value)]);
-    Ok((d, vec![format!("added {key} to [{section}]")]))
+    Ok((d, Vec::new()))
 }
 
 pub fn get_option(model: &Model, section: &str, key: &str) -> Option<String> {
@@ -213,12 +215,12 @@ pub fn move_native_words(doc: &Doc, from: &str, to: &str, words: &[String]) -> R
             let (d2, count) = retarget_aliases(&d, from, to);
             d = d2;
             if count > 0 {
-                notes.push(format!("{count} alias{} of {from} now point at {to}", if count == 1 { "" } else { "es" }));
+                notes.push(trn(count, "One key that acted as the old one follows it", "{} keys that acted as the old one follow it"));
             }
         } else {
             let aliases = after.sections.iter().flat_map(|s| &s.binds).filter(|b| b.words.iter().any(|w| alias_word_target(w).is_some_and(|k| key_eq(&k, from)))).count();
             if aliases > 0 {
-                notes.push(format!("{aliases} alias{} still point at {from}, which keeps other actions", if aliases == 1 { "" } else { "es" }));
+                notes.push(trn(aliases, "Another key still acts as the old one", "{} other keys still act as the old one"));
             }
         }
     }
@@ -298,7 +300,7 @@ pub fn words_of_control(c: &Control) -> Vec<String> {
 /// Moves a control (everything that belongs to it) from one key to another in a state.
 pub fn move_control(doc: &Doc, state_id: &str, control: &Control, from: &str, to: &str) -> OpResult {
     let state = st(state_id)?;
-    let Some(target) = canon_key(to) else { return Ok((doc.clone(), vec![format!("\"{to}\" is not a key the game knows")])) };
+    let Some(target) = canon_key(to) else { return Ok((doc.clone(), vec![tf("“{}” is not a key the game knows", &[&to])])) };
     if key_eq(from, &target) {
         return Ok((doc.clone(), Vec::new()));
     }
@@ -315,7 +317,7 @@ pub fn move_control(doc: &Doc, state_id: &str, control: &Control, from: &str, to
 fn move_section_bind(doc: &Doc, state: &State, control: &Control, from: &str, to: &str) -> OpResult {
     let own = state.sections[0];
     let m = Model::build(doc);
-    let sec = m.section(own).ok_or_else(|| format!("this file has no [{own}] section"))?;
+    let sec = m.section(own).ok_or_else(|| tf("This file has no [{}] section", &[&own]))?;
     let mut notes = Vec::new();
     if control.section.as_deref() == Some(own) {
         let line = control.lines[0];
@@ -323,18 +325,18 @@ fn move_section_bind(doc: &Doc, state: &State, control: &Control, from: &str, to
         let mut d = doc.clone();
         d.edit_bind(line, Some(to), None)?; // renamed in place: spacing and comment stay
         if !clash.is_empty() {
-            notes.push(format!("{} had its own line in [{own}]: it is replaced", key_label(to)));
+            notes.push(tf("What {} did here was replaced", &[&key_label(to)]));
             d.remove_lines(&clash);
         }
         if m.parent_binds(own, &canon_key(from).unwrap_or_default()) {
-            notes.push(format!("{} now falls back to the parent section's binding there", key_label(from)));
+            notes.push(tf("{} is back to what it does on foot or in the other vehicles", &[&key_label(from)]));
         }
         return Ok((d, notes));
     }
     // inherited: the change goes into this state's own section; the parent stays as it is
     let (d, _) = set_bind(doc, own, from, "")?;
     let (d, _) = set_bind(&d, own, to, &control.words.join(" "))?;
-    notes.push(format!("written into [{own}] only; [{}] is unchanged", control.section.as_deref().unwrap_or("?")));
+    notes.push(tr("Changed only in this situation; the others stay as they were").to_string());
     Ok((d, notes))
 }
 
@@ -399,7 +401,7 @@ pub fn clear_control(doc: &Doc, state_id: &str, control: &Control, key: &str) ->
         let mut d = doc.clone();
         if parent_has {
             d.edit_bind(control.lines[0], None, Some(""))?;
-            return Ok((d, vec![format!("{} stays unbound here (blocks the parent section's binding)", key_label(&k))]));
+            return Ok((d, vec![tf("{} does nothing in this situation now", &[&key_label(&k)])]));
         }
         d.remove_lines(&[control.lines[0]]);
         return Ok((d, Vec::new()));
@@ -419,7 +421,7 @@ pub fn remove_row(doc: &Doc, state_id: &str, key: &str, row: &Row) -> OpResult {
         (_, RowKind::Also(_)) => Ok((doc.clone(), Vec::new())),
         (RowSrc::Option { name }, _) => {
             let (d, mut notes) = set_option(doc, "options", name, "")?;
-            notes.push(format!("{} is off until it gets a key again", option_label(name)));
+            notes.push(tf("{} is off until it gets a key again", &[&option_label(name)]));
             Ok((d, notes))
         }
         (RowSrc::Native, RowKind::Action(a)) => clear_native_words(doc, &k, std::slice::from_ref(a)),
@@ -427,7 +429,7 @@ pub fn remove_row(doc: &Doc, state_id: &str, key: &str, row: &Row) -> OpResult {
             let users = Model::build(doc).sections.iter().flat_map(|s| &s.binds).filter(|b| b.words.iter().any(|w| alias_target(w).is_some_and(|t| t == *hk))).count();
             let (d, mut notes) = clear_native_words(doc, hk, std::slice::from_ref(a))?;
             if users > 1 {
-                notes.push(format!("{} is on the hidden key {hk}, so it leaves the {users} lines that press it", prettify(a)));
+                notes.push(tf("{0} was shared: it left the {1} places that use it", &[&prettify(a), &users]));
             }
             Ok((d, notes))
         }
@@ -457,7 +459,7 @@ pub fn remove_row(doc: &Doc, state_id: &str, key: &str, row: &Row) -> OpResult {
 /// an action behind a hidden key becomes a plain action of `to` in this state.
 pub fn move_row(doc: &Doc, state_id: &str, from: &str, row: &Row, to: &str) -> OpResult {
     let state = st(state_id)?;
-    let Some(to) = canon_key(to) else { return Ok((doc.clone(), vec![format!("\"{to}\" is not a key the game knows")])) };
+    let Some(to) = canon_key(to) else { return Ok((doc.clone(), vec![tf("“{}” is not a key the game knows", &[&to])])) };
     if key_eq(from, &to) {
         return Ok((doc.clone(), Vec::new()));
     }
@@ -498,7 +500,7 @@ fn append_words(doc: &Doc, st: &'static State, key: &str, add: &[String]) -> OpR
     let own = st.sections[0];
     let m = Model::build(doc);
     if m.section(own).is_none() {
-        return Err(format!("this file has no [{own}] section"));
+        return Err(tf("This file has no [{}] section", &[&own]));
     }
     let mine = m.section(own).and_then(|s| s.binds.iter().rev().find(|b| key_eq(&b.key, key)).cloned());
     let mut words: Vec<String> = match &mine {
@@ -511,7 +513,7 @@ fn append_words(doc: &Doc, st: &'static State, key: &str, add: &[String]) -> OpR
     let mut notes = Vec::new();
     for w in add {
         if words.iter().any(|x| x.eq_ignore_ascii_case(w)) {
-            notes.push(format!("{} already does that here", key_label(key)));
+            notes.push(tf("{} already does that", &[&key_label(key)]));
             continue;
         }
         words.push(w.clone());
@@ -521,10 +523,101 @@ fn append_words(doc: &Doc, st: &'static State, key: &str, add: &[String]) -> OpR
     Ok((d, notes))
 }
 
+/// The words of `key`'s line that count in a state: the state's own, else its parents'.
+fn line_words(m: &Model, st: &'static State, key: &str) -> Vec<String> {
+    let own = m.section(st.sections[0]).and_then(|s| s.binds.iter().rev().find(|b| key_eq(&b.key, key)));
+    if let Some(b) = own {
+        return b.words.clone();
+    }
+    state_view(m, st).keys.get(key).and_then(|s| s.controls.iter().find(|c| c.src == Src::Section && !c.blocked)).map(|c| c.words.clone()).unwrap_or_default()
+}
+
+/// Changes which way of pressing the key fires a row: its words get the other prefix, in the state's
+/// own section. An action of the game's own ([native]) always fires at once.
+pub fn set_press(doc: &Doc, state_id: &str, key: &str, row: &Row, press: Press) -> OpResult {
+    let state = st(state_id)?;
+    let k = canon_key(key).ok_or_else(|| tf("“{}” is not a key the game knows", &[&key]))?;
+    let m = Model::build(doc);
+    let mine = |w: &String| match &row.src {
+        RowSrc::Line { words, .. } => words.contains(w),
+        RowSrc::Hidden { key: hk } => Press::of(w) == row.press && alias_target(w).is_some_and(|t| t == *hk),
+        _ => false,
+    };
+    let words = line_words(&m, state, &k);
+    if !words.iter().any(mine) {
+        return Err(tr("The game itself reads this one, always on press. Remove it here and add it again as a tap, hold or double tap.").into());
+    }
+    let mut out: Vec<String> = Vec::new();
+    for w in &words {
+        let new = if mine(w) { format!("{}{}", press.prefix(), strip_timing(w)) } else { w.clone() };
+        if mine(w) && (w.starts_with("toggle:") || w.starts_with("repeat(") || check_word(&new, &m.groups).is_some()) {
+            return Err(tr("This one can't change how it fires.").into());
+        }
+        if !out.contains(&new) {
+            out.push(new);
+        }
+    }
+    set_bind(doc, state.sections[0], &k, &out.join(" "))
+}
+
+/// The keys that do `action` in a state, each with its row (the hidden F13 to F32 left out).
+pub fn places(m: &Model, state_id: &str, action: &str) -> Vec<(String, Row)> {
+    let Some(st) = state(state_id) else { return Vec::new() };
+    let v = state_view(m, st);
+    let mut out = Vec::new();
+    for (k, slot) in v.keys.iter().filter(|(k, _)| !super::keys::is_internal_key(k)) {
+        out.extend(key_rows(m, slot).into_iter().filter(|r| matches!(&r.kind, RowKind::Action(a) if a.eq_ignore_ascii_case(action))).map(|r| (k.clone(), r)));
+    }
+    out
+}
+
+/// Gives `key` an action in a state, fired by one way of pressing it. With `take` it leaves the keys
+/// that did it there ("one function, one key"), where that touches nothing else: an action the game
+/// reads itself is shared by several states, so unless it can simply change key it stays, and a note
+/// says so.
+pub fn place_action(doc: &Doc, state_id: &str, key: &str, action: &str, press: Press, take: bool) -> OpResult {
+    let k = canon_key(key).ok_or_else(|| tf("“{}” is not a key the game knows", &[&key]))?;
+    let old: Vec<(String, Row)> = if take { places(&Model::build(doc), state_id, action).into_iter().filter(|(o, _)| *o != k).collect() } else { Vec::new() };
+    if let ([(from, row)], Press::Down) = (&old[..], press) {
+        if row.src == RowSrc::Native {
+            return move_row(doc, state_id, from, row, &k);
+        }
+    }
+    let word = action.trim().trim_start_matches("INPUT_");
+    if word.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(tf("“{}” is not an action name", &[&action]));
+    }
+    let (mut d, mut notes) = append_words(doc, st(state_id)?, &k, &[format!("{}{word}", press.prefix())])?;
+    for (from, row) in old {
+        if matches!(row.src, RowSrc::Line { .. }) {
+            d = remove_row(&d, state_id, &from, &row)?.0;
+        } else {
+            notes.push(tf("{} still does it too: other situations use it. Remove it there if you don't want both.", &[&key_label(&from)]));
+        }
+    }
+    notes.dedup();
+    Ok((d, notes))
+}
+
+/// Settles an action the game reads on several keys: it (and what goes with it) stays on `keep`.
+pub fn keep_on(doc: &Doc, action: &str, keys: &[String], keep: &str) -> OpResult {
+    let m = Model::build(doc);
+    let on = |k: &str| -> BTreeSet<String> { m.native.iter().filter(|n| !n.generated && key_eq(&n.key, k)).flat_map(|n| n.words.iter().filter_map(|w| action_of(w))).collect() };
+    let family: Vec<String> = super::labels::control_of_word(action).map_or_else(|| vec![action.to_ascii_uppercase()], |c| c.words.iter().map(|w| w.to_string()).collect());
+    let kept = on(keep);
+    let mut d = doc.clone();
+    for k in keys.iter().filter(|k| !key_eq(k, keep)) {
+        let theirs = on(k);
+        let words: Vec<String> = family.iter().filter(|w| kept.contains(*w) && theirs.contains(*w)).cloned().collect();
+        d = clear_native_words(&d, k, &words)?.0;
+    }
+    Ok((d, Vec::new()))
+}
+
 /// Takes everything a key does in a state off it.
 pub fn clear_key(doc: &Doc, state_id: &str, key: &str) -> OpResult {
     let state = st(state_id)?;
-    let k = canon_key(key).ok_or_else(|| format!("\"{key}\" is not a key the game knows"))?;
+    let k = canon_key(key).ok_or_else(|| tf("“{}” is not a key the game knows", &[&key]))?;
     let first = state_view(&Model::build(doc), state);
     let ids: Vec<Control> = first.keys.get(&k).map(|s| s.controls.iter().filter(|c| !c.blocked).cloned().collect()).unwrap_or_default();
     let mut d = doc.clone();
@@ -541,8 +634,8 @@ pub fn clear_key(doc: &Doc, state_id: &str, key: &str) -> OpResult {
 
 /// Moves one action word (an "other action" of a [native] line) to another key.
 pub fn move_word(doc: &Doc, from: &str, to: &str, word: &str) -> OpResult {
-    let to = canon_key(to).ok_or_else(|| format!("\"{to}\" is not a key the game knows"))?;
-    let name = norm(word).ok_or_else(|| format!("{word} is not an action"))?;
+    let to = canon_key(to).ok_or_else(|| tf("“{}” is not a key the game knows", &[&to]))?;
+    let name = norm(word).ok_or_else(|| tf("“{}” is not an action name", &[&word]))?;
     let (d, notes, _) = move_native_words(doc, from, &to, &[name])?;
     Ok((d, notes))
 }
@@ -558,7 +651,7 @@ pub fn taken_note(doc: &Doc, state_id: &str, to: &str, moved: &Control) -> Optio
         .filter(|c| !c.generated && !c.internal_alias && !c.blocked && c.id != moved.id)
         .map(|c| c.label.clone())
         .collect();
-    (!taken.is_empty()).then(|| format!("{} already did {}: see Issues.", key_label(to), taken.join(", ")))
+    (!taken.is_empty()).then(|| tf("{} already did this: {}", &[&key_label(to), &taken.join(", ")]))
 }
 
 // ---------- reset ----------
@@ -566,7 +659,7 @@ pub fn taken_note(doc: &Doc, state_id: &str, to: &str, moved: &Control) -> Optio
 /// Puts one key back to what the default does with it in this state.
 pub fn reset_key(doc: &Doc, default: &Doc, state_id: &str, key: &str) -> OpResult {
     let state = st(state_id)?;
-    let k = canon_key(key).ok_or_else(|| format!("\"{key}\" is not a key the game knows"))?;
+    let k = canon_key(key).ok_or_else(|| tf("“{}” is not a key the game knows", &[&key]))?;
     let dm = Model::build(default);
     let mut d = doc.clone();
     let mut m = Model::build(&d);
@@ -699,7 +792,7 @@ pub fn reset_key(doc: &Doc, default: &Doc, state_id: &str, key: &str) -> OpResul
 
 /// An [options] key's label ("Aim layer").
 pub fn option_label(name: &str) -> &'static str {
-    KEY_OPTIONS.iter().find(|(n, _, _)| *n == name).map_or("That key", |(_, l, _)| l)
+    KEY_OPTIONS.iter().find(|(n, _, _)| *n == name).map_or(tr("That key"), |(_, l, _)| tr(l))
 }
 
 /// Whether a key differs from the default in a state.
@@ -718,6 +811,39 @@ pub fn key_function(doc: &Doc, state_id: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_action_goes_on_a_tap_a_hold_or_a_double_tap() {
+        let d = def();
+        let line = |d: &Doc, s: &str, k: &str| Model::build(d).section(s).unwrap().binds.iter().rev().find(|b| b.key == k).map(|b| b.value.clone());
+        // On press, from the one key the game reads it on: it just changes key.
+        let (a, _) = place_action(&d, "foot", "J", "JUMP", Press::Down, true).unwrap();
+        assert!(native_line(&a, "J", "JUMP").is_some() && native_line(&a, "Space", "JUMP").is_none());
+        // Held: a word of the state's section; the game's own stays and a note says so.
+        let (b, notes) = place_action(&d, "foot", "J", "JUMP", Press::Hold, true).unwrap();
+        assert_eq!(line(&b, "foot", "J").as_deref(), Some("hold:JUMP"));
+        assert!(native_line(&b, "Space", "JUMP").is_some() && notes.len() == 1, "{notes:?}");
+        // Then moved from a hold to a double tap, and on to another key.
+        let m = Model::build(&b);
+        let row = places(&m, "foot", "JUMP").into_iter().find(|p| p.0 == "J").unwrap().1;
+        assert_eq!(row.press, Press::Hold);
+        let (c, _) = set_press(&b, "foot", "J", &row, Press::Double).unwrap();
+        assert_eq!(line(&c, "foot", "J").as_deref(), Some("double:JUMP"));
+        let (e, _) = place_action(&c, "foot", "K", "JUMP", Press::Short, true).unwrap();
+        assert_eq!((line(&e, "foot", "K").as_deref(), line(&e, "foot", "J")), (Some("short:JUMP"), None));
+        // The game's own can't change how it fires.
+        let own = places(&Model::build(&d), "foot", "JUMP").remove(0);
+        assert!(set_press(&d, "foot", &own.0, &own.1, Press::Hold).is_err());
+        // Nothing here writes a line truekeys would skip.
+        assert!(super::super::model::warnings(&Model::build(&e)).iter().all(|w| w.kind != super::super::model::WarnKind::Syntax));
+    }
+
+    #[test]
+    fn an_action_on_two_keys_can_be_settled() {
+        let d = Doc::parse("[foot]\n[native]\nR = RELOAD MELEE_FIRE\nT = RELOAD\n");
+        let (k, _) = keep_on(&d, "RELOAD", &["R".into(), "T".into()], "T").unwrap();
+        assert!(k.text().contains("R = MELEE_FIRE\n") && k.text().contains("T = RELOAD\n"), "{}", k.text());
+    }
 
     fn def() -> Doc {
         Doc::parse(crate::editor::default_ini())
@@ -763,7 +889,7 @@ mod tests {
         let car = car.section("car").unwrap();
         assert!(car.binds.iter().any(|b| b.key == "A" && b.words.is_empty()));
         assert!(car.binds.iter().any(|b| b.key == "Left" && b.words == ["@STEER_LEFT"]));
-        assert!(notes[0].contains("[car] only"));
+        assert!(notes[0].contains("only in this situation"));
     }
 
     #[test]
@@ -811,7 +937,7 @@ mod tests {
         let heavy = find(&r, "MELEE_ATTACK_HEAVY");
         assert_eq!(heavy.src, RowSrc::Hidden { key: "F23".into() });
         let (d2, notes) = remove_row(&d, "foot", "R", &heavy).unwrap();
-        assert!(notes.iter().any(|n| n.contains("F23")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.contains("shared")), "{notes:?}");
         let r2 = rows_of(&d2, "foot", "R");
         assert!(!r2.iter().any(|x| x.kind == RowKind::Action("MELEE_ATTACK_HEAVY".into())));
         assert!(r2.iter().any(|x| x.kind == RowKind::Action("MELEE_ATTACK_LIGHT".into())));
@@ -830,7 +956,7 @@ mod tests {
         // a group word moves with its timing; the old key keeps nothing of it
         let w = rows_of(&d, "foot", "W");
         // one of the controller button's other actions moves alone, to a [native] line of its own
-        let also = Row { kind: RowKind::Action("TOGGLE_HOLSTER".into()), src: RowSrc::Native, when: String::new(), cat: crate::editor::labels::Category::Action };
+        let also = Row { kind: RowKind::Action("TOGGLE_HOLSTER".into()), src: RowSrc::Native, press: super::super::model::Press::Down, when: String::new(), cat: crate::editor::labels::Category::Action };
         let (d7, _) = move_row(&d, "foot", "Tab", &also, "K").unwrap();
         let m7 = Model::build(&d7);
         assert!(m7.native.iter().any(|n| n.key == "K" && !n.generated && n.words == ["TOGGLE_HOLSTER"]));
@@ -885,7 +1011,7 @@ mod tests {
         assert!(notes.is_empty());
         assert_eq!(Model::build(&d2).option("log"), Some("on"));
         let (d3, notes) = set_option(&d, "mouse", "brand_new", "1").unwrap();
-        assert_eq!(notes.len(), 1);
+        assert!(notes.is_empty());
         assert_eq!(Model::build(&d3).mouse_option("brand_new"), Some("1"));
         let (d4, n) = retarget_aliases(&Doc::parse("[foot]\nE = short(0-80):key:F21 hold:key:f21\n"), "F21", "F23");
         assert_eq!(n, 1);
@@ -923,7 +1049,7 @@ mod add_action_tests {
         assert_eq!(jump_on(&d), ["Space"]);
         let (d2, notes) = add_action(&d, "foot", "J", "JUMP", AddTo::Native).unwrap();
         assert_eq!(jump_on(&d2), ["J"]);
-        assert!(notes.iter().any(|n| n.contains("moved")));
+        assert!(notes.iter().any(|n| n.contains("left")));
         assert!(Model::build(&d2).issues.is_empty());
         assert!(add_action(&d, "foot", "Nope", "JUMP", AddTo::Native).is_err());
         assert!(add_action(&d, "foot", "J", "JUMP; rm", AddTo::Native).is_err());

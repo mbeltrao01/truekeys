@@ -1,202 +1,42 @@
-//! The Settings tab: everything that isn't the keyboard, in a few cards: presets and their
-//! hotkeys, the game (logging, undoing a rejected save), backups, mouse and timing, and where the
-//! bindings start from.
+//! The Settings tab: the mouse, times, special keys and the rest of truekeys.ini's options (cards in
+//! bindings/options.rs, since they edit the same file), the app's own settings, and backups.
 
-use crate::i18n::tr;
-use eframe::egui::{self, Color32, RichText};
+use crate::i18n::{tf, tr, trn};
+use eframe::egui::{self, RichText};
 
+use super::bindings::BindingsTab;
 use super::{theme, Shared};
-use crate::app::{backups, hotkeys, profiles::COLORS};
+use crate::app::{backups, hotkeys};
 
 #[derive(Default)]
 pub struct SettingsTab {
-    /// The profile being renamed, and the name so far.
-    renaming: Option<(String, String)>,
-    /// The profile waiting for a confirmed delete.
-    deleting: Option<String>,
     show_backups: bool,
     /// Linux: whether truekeys is in the app menu (read once, again after a change).
     #[cfg(not(windows))]
     desktop: Option<crate::app::desktop::State>,
 }
 
-/// What the Settings tab asks the Bindings tab to do (it owns the document being edited).
-#[derive(Default)]
-pub struct Requests {
-    /// Save the editor's current text as a new profile with this name.
-    pub save_as_profile: bool,
-    /// Load this text into the editor (an imported or opened file), with a name for it.
-    pub open_text: Option<(String, String)>,
-}
-
 impl SettingsTab {
-    pub fn ui(&mut self, ui: &mut egui::Ui, shared: &mut Shared, extra: impl FnOnce(&mut egui::Ui, &mut Shared), req: &mut Requests) {
-        super::page(ui, 880.0, |ui| {
+    pub fn ui(&mut self, ui: &mut egui::Ui, shared: &mut Shared, bindings: &mut BindingsTab) {
+        super::page(ui, 1120.0, |ui| {
             ui.label(RichText::new(tr("Settings")).size(22.0).strong());
-            ui.label(theme::muted("Presets, hotkeys, the game and backups. Your key bindings are on the Bindings tab."));
+            ui.label(theme::muted("Change something and click Save at the top. With the game open it works right away."));
             ui.add_space(12.0);
-            self.profiles(ui, shared, req);
-            ui.add_space(12.0);
-            ui.columns(2, |cols| {
-                self.game(&mut cols[0], shared);
-                self.backups(&mut cols[1], shared);
+            let two = ui.available_width() >= 860.0;
+            ui.columns(if two { 2 } else { 1 }, |cols| {
+                bindings.option_cards(&mut cols[0], shared, true);
+                let right = if two { 1 } else { 0 };
+                bindings.option_cards(&mut cols[right], shared, false);
+                cols[right].add_space(12.0);
+                self.app(&mut cols[0], shared);
+                cols[0].add_space(12.0);
+                self.backups(&mut cols[right], shared);
             });
-            ui.add_space(12.0);
             #[cfg(not(windows))]
             {
-                self.desktop(ui, shared);
                 ui.add_space(12.0);
+                self.desktop(ui, shared);
             }
-            extra(ui, shared);
-        });
-    }
-
-    fn profiles(&mut self, ui: &mut egui::Ui, shared: &mut Shared, req: &mut Requests) {
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| theme::title(ui, "Your presets", Some("Your own sets of bindings. Switch with the Preset menu on the Bindings tab, or a hotkey while you play.")));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if ui.button(tr("Import…")).on_hover_text(tr("Add shared presets (.ini files), brought up to this version's defaults")).clicked() {
-                        if let Some(files) = rfd::FileDialog::new().add_filter("truekeys preset", &["ini", "txt"]).pick_files() {
-                            let (mut n, mut skipped) = (0, Vec::new());
-                            for f in files {
-                                let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                                match crate::app::files::read_text(&f).ok_or_else(|| "unreadable".to_string()).and_then(|t| crate::app::share::read(&stem, &t)) {
-                                    Ok(i) if shared.profiles.create(&i.name, &i.text).is_ok() => n += 1,
-                                    _ => skipped.push(stem),
-                                }
-                            }
-                            shared.register_hotkeys();
-                            let mut msg = format!("Imported {n} preset{}.", if n == 1 { "" } else { "s" });
-                            if !skipped.is_empty() {
-                                msg.push_str(&format!(" Not a truekeys preset: {}.", skipped.join(", ")));
-                            }
-                            shared.toast(msg, n > 0);
-                        }
-                    }
-                    if ui.add(theme::primary("Save current bindings as a preset")).clicked() {
-                        req.save_as_profile = true;
-                    }
-                });
-            });
-            ui.add_space(4.0);
-            if shared.profiles.list.is_empty() {
-                egui::Frame::new().fill(theme::CAP_OFF).corner_radius(8).inner_margin(14).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(theme::muted("No presets of your own yet. Set up your keys on the Bindings tab, then save them as a preset."));
-                });
-            }
-            let ids: Vec<String> = shared.profiles.list.iter().map(|p| p.id.clone()).collect();
-            for (i, id) in ids.iter().enumerate() {
-                if i > 0 {
-                    theme::divider(ui);
-                }
-                self.profile_row(ui, shared, id, i, ids.len());
-            }
-            ui.add_space(10.0);
-            theme::divider(ui);
-            let cycle = shared.settings.cycle_hotkey.clone();
-            theme::row(ui, "Next preset", Some("Switches to the preset after the one in use."), |ui| {
-                if let Some(v) = hotkey_field(ui, "cycle", &cycle, shared.hotkey_problem(&cycle).is_some()) {
-                    shared.settings.cycle_hotkey = v;
-                    shared.save_settings();
-                    shared.register_hotkeys();
-                }
-            });
-            if let Some(p) = shared.hotkey_problem(&cycle) {
-                ui.label(RichText::new(p).color(theme::WARN).size(12.0));
-            }
-            let panic = shared.settings.panic_hotkey.clone();
-            theme::row(ui, "Undo the last change", Some("Puts back the file as it was before the last save."), |ui| {
-                if let Some(v) = hotkey_field(ui, "panic", &panic, shared.hotkey_problem(&panic).is_some()) {
-                    shared.settings.panic_hotkey = v;
-                    shared.save_settings();
-                    shared.register_hotkeys();
-                }
-            });
-            if let Some(p) = shared.hotkey_problem(&panic) {
-                ui.label(RichText::new(p).color(theme::WARN).size(12.0));
-            }
-        });
-    }
-
-    fn profile_row(&mut self, ui: &mut egui::Ui, shared: &mut Shared, id: &str, i: usize, n: usize) {
-        let Some(p) = shared.profiles.get(id).cloned() else { return };
-        let active = shared.settings.active_profile == p.id;
-        let color = Color32::from_rgb(p.color[0], p.color[1], p.color[2]);
-        ui.horizontal(|ui| {
-            // Colour: click for the next one.
-            let (r, resp) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
-            ui.painter().circle_filled(r.center(), 6.0, color);
-            if resp.on_hover_text(tr("Change the colour")).clicked() {
-                let next = COLORS[(COLORS.iter().position(|c| *c == p.color).unwrap_or(0) + 1) % COLORS.len()];
-                let _ = shared.profiles.set_color(&p.id, next);
-            }
-            match &mut self.renaming {
-                Some((rid, name)) if *rid == p.id => {
-                    let edit = ui.add(egui::TextEdit::singleline(name).desired_width(220.0));
-                    edit.request_focus();
-                    if edit.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        let name = name.clone();
-                        let _ = shared.profiles.rename(&p.id, &name);
-                        self.renaming = None;
-                    }
-                }
-                _ => {
-                    ui.label(RichText::new(&p.name).color(theme::TEXT).size(15.0));
-                    if active {
-                        theme::pill(ui, "In use", theme::ACCENT);
-                    }
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button(RichText::new("•••").size(11.0).color(theme::MUTED), |ui| {
-                    if ui.button(tr("Rename")).clicked() {
-                        self.renaming = Some((p.id.clone(), p.name.clone()));
-                        ui.close_menu();
-                    }
-                    if ui.add_enabled(i > 0, egui::Button::new(tr("Move up"))).clicked() {
-                        let _ = shared.profiles.shift(&p.id, -1);
-                        ui.close_menu();
-                    }
-                    if ui.add_enabled(i + 1 < n, egui::Button::new(tr("Move down"))).clicked() {
-                        let _ = shared.profiles.shift(&p.id, 1);
-                        ui.close_menu();
-                    }
-                    if ui.button(tr("Export to share…")).clicked() {
-                        ui.close_menu();
-                        let text = shared.profiles.text(&p.id);
-                        super::bindings::export_dialog(shared, &p.name, text.as_deref());
-                    }
-                    ui.separator();
-                    if ui.add(theme::danger("Delete")).clicked() {
-                        self.deleting = Some(p.id.clone());
-                        ui.close_menu();
-                    }
-                });
-                if self.deleting.as_deref() == Some(p.id.as_str()) {
-                    if ui.add(theme::danger("Delete for good")).clicked() {
-                        let _ = shared.profiles.remove(&p.id);
-                        shared.register_hotkeys();
-                        self.deleting = None;
-                    }
-                    if ui.button(tr("Keep")).clicked() {
-                        self.deleting = None;
-                    }
-                    return;
-                }
-                if ui.add_enabled(!shared.busy(), egui::Button::new(tr("Use"))).on_hover_text(tr("Put this preset in the game")).clicked() {
-                    shared.apply_profile(&p.id);
-                }
-                if let Some(v) = hotkey_field(ui, &p.id, &p.hotkey, shared.hotkey_problem(&p.hotkey).is_some()) {
-                    let _ = shared.profiles.set_hotkey(&p.id, &v);
-                    shared.register_hotkeys();
-                }
-                if let Some(problem) = shared.hotkey_problem(&p.hotkey) {
-                    ui.label(RichText::new(problem).color(theme::WARN).size(12.0));
-                }
-            });
         });
     }
 
@@ -237,21 +77,22 @@ impl SettingsTab {
         });
         if let Some((result, ok)) = done {
             match result {
-                Ok(()) => shared.toast(ok, true),
-                Err(e) => shared.toast(format!("Couldn't change the app menu: {e}"), false),
+                Ok(()) => shared.toast(tr(ok), true),
+                Err(e) => shared.toast(tf("Couldn't change the app menu: {}", &[&e]), false),
             }
             self.desktop = None;
         }
     }
 
-    fn game(&mut self, ui: &mut egui::Ui, shared: &mut Shared) {
+    /// The app itself.
+    fn app(&mut self, ui: &mut egui::Ui, shared: &mut Shared) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::title(ui, "Game", None);
+            theme::title(ui, "This app", Some("These apply at once, no need to save."));
             let folder = shared.settings.game_folder.clone();
-            theme::row(ui, "Game folder", Some(if folder.is_empty() { "Not chosen yet: see the Install tab." } else { &folder }), |_| {});
+            theme::row(ui, "Game folder", Some(if folder.is_empty() { "Not chosen yet: see the Home tab." } else { &folder }), |_| {});
             theme::divider(ui);
-            theme::row(ui, "Language", Some("Game actions stay in English."), |ui| {
+            theme::row(ui, "Language", None, |ui| {
                 let mut language = shared.settings.language.clone();
                 let name = |l: &str| match l { "en" => "English", "pt" => "Português (Brasil)", _ => tr("Same as the system") };
                 egui::ComboBox::from_id_salt("language").selected_text(name(&language)).show_ui(ui, |ui| {
@@ -267,9 +108,17 @@ impl SettingsTab {
             });
             theme::divider(ui);
             let mut rollback = shared.settings.auto_rollback;
-            theme::row(ui, "Undo a save the game rejects", Some("If truekeys finds problem lines in a new file, put the old one back."), |ui| {
+            theme::row(ui, "Undo a save the game rejects", Some("If something in the new file is wrong, the old one comes back on its own."), |ui| {
                 if theme::toggle(ui, &mut rollback).changed() {
                     shared.settings.auto_rollback = rollback;
+                    shared.save_settings();
+                }
+            });
+            theme::divider(ui);
+            let mut advanced = shared.settings.advanced;
+            theme::row(ui, "Advanced mode", Some("Shows the technical names used in truekeys.ini, for those who edit the file by hand."), |ui| {
+                if theme::toggle(ui, &mut advanced).changed() {
+                    shared.settings.advanced = advanced;
                     shared.save_settings();
                 }
             });
@@ -279,10 +128,10 @@ impl SettingsTab {
     fn backups(&mut self, ui: &mut egui::Ui, shared: &mut Shared) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::title(ui, "Backups", Some("Taken before every save."));
+            theme::title(ui, "Backups", Some("Before every save the app keeps a copy of your keys. You can go back to any of them."));
             let dir = shared.backups_dir();
             let list = backups::list(&dir);
-            theme::row(ui, &format!("{} saved", list.len()), Some(&format!("The newest {} are kept.", shared.settings.backups_keep)), |ui| {
+            theme::row(ui, &trn(list.len(), "1 copy kept", "{} copies kept"), Some(&tf("The newest {} stay.", &[&shared.settings.backups_keep])), |ui| {
                 if ui.button(tr("Open folder")).clicked() {
                     let _ = std::fs::create_dir_all(&dir);
                     open_folder(&dir);
@@ -304,7 +153,7 @@ impl SettingsTab {
                                 if ui.add_enabled(!shared.busy(), egui::Button::new(tr("Restore"))).clicked()
                                     && backups::is_backup(&dir, &b.path) {
                                         if let Some(text) = crate::app::files::read_text(&b.path) {
-                                            shared.apply(text, "Backup", None);
+                                            shared.apply(text, tr("Backup"), None);
                                         }
                                     }
                             });
@@ -319,16 +168,16 @@ impl SettingsTab {
 /// "3 minutes ago" for a time.
 pub fn ago(t: std::time::SystemTime) -> String {
     let s = std::time::SystemTime::now().duration_since(t).map_or(0, |d| d.as_secs());
-    let (n, unit) = match s {
-        0..=59 => return "Just now".into(),
-        60..=3599 => (s / 60, "minute"),
-        3600..=86_399 => (s / 3600, "hour"),
-        _ => (s / 86_400, "day"),
-    };
-    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+    let n = |unit: u64| (s / unit) as usize;
+    match s {
+        0..=59 => tr("Just now").into(),
+        60..=3599 => trn(n(60), "1 minute ago", "{} minutes ago"),
+        3600..=86_399 => trn(n(3600), "1 hour ago", "{} hours ago"),
+        _ => trn(n(86_400), "1 day ago", "{} days ago"),
+    }
 }
 
-fn open_folder(dir: &std::path::Path) {
+pub fn open_folder(dir: &std::path::Path) {
     #[cfg(windows)]
     let cmd = "explorer";
     #[cfg(not(windows))]

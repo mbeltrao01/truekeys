@@ -1,0 +1,652 @@
+NEXT_CAMERA	Mudar a câmera	Troca a distância e o tipo de câmera.
+PREV_CAMERA	Câmera anterior
+SWITCH_CAMERA	Alternar câmera
+OPEN_PHOTO_MODE	Modo foto
+LOOK_LR	Olhar para os lados	O mouse já faz isso.
+LOOK_UD	Olhar para cima / baixo	O mouse já faz isso.
+LOOK_UP_ONLY	Olhar para cima
+LOOK_DOWN_ONLY	Olhar para baixo
+LOOK_LEFT_ONLY	Olhar para a esquerda
+LOOK_RIGHT_ONLY	Olhar para a direita
+CINEMATIC_SLOWMO	Câmera lenta cinematográfica
+RADIAL_MENU_NAV_UD	Roda: mover para cima / baixo
+RADIAL_MENU_NAV_LR	Roda: mover para os lados
+RADIAL_MENU_SLOT_NAV_NEXT	Roda: próximo item do espaço
+RADIAL_MENU_SLOT_NAV_PREV	Roda: item anterior do espaço
+RADIAL_MENU_SHORTCUT_RUP	Roda: atalho (Y)
+RADIAL_MENU_SHORTCUT_RDOWN	Roda: atalho (A)
+RADIAL_MENU_SHORTCUT_RLEFT	Roda: atalho (X)
+RADIAL_MENU_SHORTCUT_RRIGHT	Roda: atalho (B)
+SELECT_NEXT_WHEEL	Roda: próxima página
+SELECT_ITEM_WHEEL	Roda: abrir os itens
+SELECT_NEXT_WEAPON	Próxima arma
+SELECT_PREV_WEAPON	Arma anterior
+SKIP_SEQUENCE	Pular sequência
+SKIP_CUTSCENE	Pular a cena	Precisa ficar segurada.
+SWITCH_CHARACTER	Trocar de personagem
+SHOW_SWITCH_CHARACTER	Mostrar a troca de personagem	Abre a tela de troca entre os personagens.
+VEHICLE_CALLOUT	Chamar alguém do veículo
+MULTIPLAYER_INFO	Informações da partida
+VIEWFINDER_ENTER	Entrar no visor da câmera
+VIEWFINDER_TAKE_PHOTO	Tirar foto
+SPRINT	Correr
+JUMP	Pular	Pula ou escala.
+ENTER	Entrar no veículo	Entra no veículo mais próximo.
+ATTACK	Atirar / bater	Atira com a arma na mão, ou dá um soco sem arma.
+AIM	Mirar
+DRAW_WEAPON	Sacar a arma
+CONCEAL_WEAPON	Esconder a arma
+LOOK_BEHIND	Olhar para trás
+PHONE	Celular	Pega o celular.
+PHONE_RESPOND	Atender o celular
+PHONE_CAMERA_TAP	Câmera do celular
+SPECIAL_ABILITY	Habilidade especial	Liga o modo foco do personagem.
+SPECIAL_ABILITY_ACTION	Ação da habilidade especial
+AMBIENT_INSPECT	Examinar o ambiente
+PING	Marcar	Marca no mundo o que você está olhando.
+PING_SP	Marcar (um jogador)
+PING_REMOVE_OBJECTIVE	Tirar a marcação
+MOVE_LR	Andar para os lados
+MOVE_UD	Andar para frente / trás
+MOVE_UP_ONLY	Andar para frente
+MOVE_DOWN_ONLY	Andar para trás
+MOVE_LEFT_ONLY	Andar para a esquerda
+MOVE_RIGHT_ONLY	Andar para a direita
+DUCK	Agachar
+TOGGLE_HOLSTER	Guardar a arma	Um toque guarda; outro saca de novo.
+VEH_TOGGLE_HOLSTER	Guardar / sacar a arma no veículo
+OPEN_WHEEL_MENU	Roda de armas	Abre a roda enquanto a tecla está segurada.
+OPEN_VEHICLE_TRUNK_MENU	Abrir o porta-malas
+QUICK_SWAP_WEAPON	Troca rápida de arma	Volta para a última arma usada.
+PICKUP	Pegar do chão	Pega a arma ou o item caído.
+IGNITE	Acender / pôr fogo
+SNIPER_ZOOM	Zoom da mira
+SNIPER_ZOOM_IN_ONLY	Aumentar o zoom do binóculo
+SNIPER_ZOOM_OUT_ONLY	Diminuir o zoom do binóculo
+SNIPER_ZOOM_IN_SECONDARY	Aumentar o zoom da mira	Vale para lunetas e binóculos.
+SNIPER_ZOOM_OUT_SECONDARY	Diminuir o zoom da mira	Vale para lunetas e binóculos.
+TOGGLE_WEAPON_SCOPE	Luneta (usar / tirar)
+TAG_TARGET	Marcar o alvo
+COVER	Cobertura	Entra ou sai da cobertura.
+COVER_AIM	Mirar na cobertura
+COVER_TRANSITION	Trocar de cobertura
+RELOAD	Recarregar
+TALK	Conversar
+DETONATE	Detonar explosivos	Explode as bombas que você plantou.
+ACCURATE_AIM	Mira de precisão	Olha pela mira da arma, em primeira pessoa.
+SWITCH_SHOULDER	Trocar o ombro da câmera
+ITEM_HAND_SWAP	Trocar o item de mão
+SWITCH_FIRING_MODE	Mudar o modo de tiro
+CONTEXT	Interagir	A ação que o jogo mostra na tela: abrir, usar, falar.
+CONTEXT_SECONDARY	Interação secundária	A segunda opção que o jogo mostra na tela.
+WEAPON_SPECIAL	Função especial da arma	Lanterna, laser ou outro recurso da arma.
+WEAPON_SPECIAL_TWO	Função especial da arma 2
+WEAPON_SPECIAL_THREE	Função especial da arma 3
+DIVE	Mergulhar	Desce enquanto você nada.
+DROP_WEAPON	Largar a arma
+DROP_AMMO	Largar munição
+WEAPON_SUB_ACTION	Ação extra da arma
+QUICK_THROW	Arremesso rápido
+QUICK_THROW_AIM	Mirar o arremesso
+THROW_CANCEL	Cancelar o arremesso
+FOCUS_CAM	Focar a câmera
+FOCUS_CAM_HOLD	Focar a câmera (segurar)
+INSPECT_ZOOM	Zoom ao examinar
+ITEM_INSPECT_ZOOM	Zoom ao examinar um item
+INSPECT_LR	Girar o item para os lados
+INSPECT_UD	Girar o item para cima / baixo
+THROWABLE_TOGGLE_OVER_UNDER	Arremessar por cima / por baixo
+THROWABLE_INCREASE_THROW_SPEED	Arremessar mais forte
+THROWABLE_DECREASE_THROW_SPEED	Arremessar mais fraco
+THROWABLE_ACTION	Ação do arremessável
+DYNAMIC_SCENARIO	Usar o cenário	Sentar, encostar e outras ações do lugar.
+DYNAMIC_REST_SCENARIO	Descansar	Senta ou encosta para descansar.
+PLAYER_MENU	Menu do jogador
+PLAYER_TASKLOG	Lista de tarefas
+OPEN_EMOTE_WHEEL	Roda de gestos
+EMOTE_GROUP_LINK	Gesto em grupo
+REVEAL_HUD	Mostrar a interface
+SELECT_RADAR_MODE	Mudar o radar	Um toque mostra o minimapa.
+MAINTAIN_RADAR_MODE	Radar: locais próximos	Segurada, mostra os lugares por perto.
+REGULAR_RADAR	Radar normal
+TOGGLE_HAND_HOLD	Mãos dadas (dar / soltar)
+SURRENDER	Render-se
+CINEMATIC_CAM	Câmera cinematográfica
+CINEMATIC_CAM_EXIT	Sair da câmera cinematográfica
+CINEMATIC_CAM_HOLD	Câmera cinematográfica (segurar)
+CINEMATIC_CAM_CHANGE_SHOT	Câmera cinematográfica: trocar o plano
+CINEMATIC_CAM_UD	Câmera cinematográfica: cima / baixo
+CINEMATIC_CAM_UP_ONLY	Câmera cinematográfica: cima
+CINEMATIC_CAM_DOWN_ONLY	Câmera cinematográfica: baixo
+CINEMATIC_CAM_LR	Câmera cinematográfica: lados
+CONTEXT_A	Interação (A)
+CONTEXT_B	Interação (B)
+CONTEXT_X	Interação (X)
+CONTEXT_Y	Interação (Y)
+CONTEXT_LT	Interação (gatilho esquerdo)	Usada na academia.
+CONTEXT_RT	Interação (gatilho direito)	Usada na academia.
+CONTEXT_ACTION	Ação da interação
+CONTEXT_ACTION_ALT	Ação da interação (alternativa)
+VEH_MOVE_LR	Veículo: virar para os lados
+VEH_MOVE_UD	Veículo: inclinar
+VEH_MOVE_UP_ONLY	Veículo: inclinar para frente
+VEH_MOVE_DOWN_ONLY	Veículo: inclinar para trás
+VEH_MOVE_LEFT_ONLY	Veículo: virar à esquerda
+VEH_MOVE_RIGHT_ONLY	Veículo: virar à direita
+VEH_GUN_LR	Arma do veículo: lados
+VEH_GUN_UD	Arma do veículo: cima / baixo
+VEH_AIM	Mirar no veículo
+VEH_ATTACK	Atirar do veículo
+VEH_RELOAD	Recarregar no veículo
+VEH_ACCELERATE	Acelerar
+VEH_BRAKE	Frear / dar ré
+VEH_DUCK	Abaixar no banco
+VEH_HEADLIGHT	Farol
+VEH_HEADLIGHT_NEXT	Mudar o farol
+VEH_EXIT	Sair do veículo
+VEH_HANDBRAKE	Freio de mão
+VEH_HANDBRAKE_ALT	Freio de mão (alternativo)
+VEH_AUTODRIVE_TOGGLE	Piloto automático
+VEH_NEXT_RADIO	Próxima rádio	O jogo não usa esta ação nesta versão.
+VEH_PREV_RADIO	Rádio anterior	O jogo não usa esta ação nesta versão.
+VEH_NEXT_RADIO_TRACK	Próxima música
+VEH_PREV_RADIO_TRACK	Música anterior
+VEH_RADIO_ON_OFF	Rádio (ligar / desligar)
+VEH_HORN	Buzina
+VEH_FLY_THROTTLE_UP	Subir / acelerar a aeronave
+VEH_FLY_THROTTLE_DOWN	Descer / desacelerar a aeronave
+VEH_PLANE_THROTTLE_UP	Acelerar o avião
+VEH_PLANE_THROTTLE_DOWN	Desacelerar o avião
+VEH_FLY_YAW_LEFT	Aeronave: leme à esquerda
+VEH_FLY_YAW_RIGHT	Aeronave: leme à direita
+VEH_PLANE_YAW_LEFT	Avião: leme à esquerda
+VEH_PLANE_YAW_RIGHT	Avião: leme à direita
+VEH_PASSENGER_AIM	Mirar como passageiro
+VEH_PASSENGER_ATTACK	Atirar como passageiro
+VEH_STUNT_UD	Manobra no ar
+VEH_SELECT_NEXT_WEAPON	Próxima arma no veículo
+VEH_SELECT_PREV_WEAPON	Arma anterior no veículo
+VEH_ROOF	Capota (abrir / fechar)
+VEH_JUMP	Pulo do veículo
+VEH_GRAPPLING_HOOK	Gancho do veículo
+VEH_SHUFFLE	Mudar de assento
+VEH_TRAVERSAL	Mover-se pelo veículo
+VEH_TRANSITION	Transição do veículo
+VEH_TOGGLE_EXTERIOR	Ir para fora do veículo
+VEH_DROP_PROJECTILE	Soltar projétil do veículo
+VEH_QUICK_ABILITY_TAP	Habilidade do veículo (toque)
+VEH_QUICK_ABILITY_HOLD	Habilidade do veículo (segurar)
+VEH_QUICK_ABILITY_HOLD_DELAYED	Habilidade do veículo (segurar mais)
+VEH_QUICK_ABILITY_HOLD_TRIGGER	Habilidade do veículo (disparar)
+VEHICLE_MELEE	Bater de dentro do veículo
+VEH_DETACH	Desengatar
+VEH_TOGGLE_HOOK_ATTACH	Guincho (prender / soltar)
+VEH_SMASH_WINDOW	Quebrar a janela
+VEH_SLIM_JIM_ABORT	Desistir de abrir a porta
+VEH_RAPPEL	Descer de rapel
+VEH_ABORT	Cancelar a ação do veículo
+VEH_TRAIN_DECOUPLE	Desengatar o vagão
+VEH_PUBLIC_TRANSPORT_EMERGENCY_STOP_ON_DOOR	Transporte público: parada de emergência
+VEH_PUBLIC_TRANSPORT_PRY_OPEN_ON_DOOR	Transporte público: forçar a porta
+VEH_FLY_ROLL_LR	Aeronave: inclinar para os lados
+VEH_FLY_ROLL_LEFT_ONLY	Aeronave: inclinar à esquerda
+VEH_FLY_ROLL_RIGHT_ONLY	Aeronave: inclinar à direita
+VEH_PLANE_ROLL_LR	Avião: inclinar para os lados
+VEH_PLANE_ROLL_LEFT_ONLY	Avião: inclinar à esquerda
+VEH_PLANE_ROLL_RIGHT_ONLY	Avião: inclinar à direita
+VEH_FLY_PITCH_UD	Aeronave: nariz para cima / baixo
+VEH_FLY_PITCH_UP_ONLY	Aeronave: nariz para cima
+VEH_FLY_PITCH_DOWN_ONLY	Aeronave: nariz para baixo
+VEH_PLANE_PITCH_UD	Avião: nariz para cima / baixo
+VEH_PLANE_PITCH_UP_ONLY	Avião: nariz para cima
+VEH_PLANE_PITCH_DOWN_ONLY	Avião: nariz para baixo
+VEH_FLY_ATTACK	Atirar da aeronave
+VEH_PLANE_AIM	Mirar do avião
+VEH_PLANE_ATTACK	Atirar do avião
+VEH_FLY_SELECT_NEXT_WEAPON	Aeronave: próxima arma
+VEH_FLY_SELECT_PREV_WEAPON	Aeronave: arma anterior
+VEH_FLY_SELECT_TARGET_LEFT	Aeronave: alvo à esquerda
+VEH_FLY_SELECT_TARGET_RIGHT	Aeronave: alvo à direita
+VEH_FLY_VERTICAL_FLIGHT_MODE	Modo de voo vertical	Alterna entre pairar e voar, nas aeronaves que têm isso.
+VEH_HELI_STRAFE	Helicóptero: deslizar para o lado
+VEH_PUSHBIKE_PEDAL	Pedalar
+VEH_PUSHBIKE_PEDAL_ALT	Pedalar (alternativo)
+VEH_PUSHBIKE_SPRINT	Pedalar rápido
+VEH_PUSHBIKE_SPRINT_ALT	Pedalar mais rápido
+VEH_PUSHBIKE_FRONT_BRAKE	Bicicleta: freio da frente
+VEH_PUSHBIKE_REAR_BRAKE	Bicicleta: freio de trás
+VEH_PUSHBIKE_BELL	Bicicleta: campainha
+VEH_PUSHBIKE_JUMP	Bicicleta: pular
+VEH_BOAT_TURN_LR	Barco: virar
+VEH_BOAT_TURN_LEFT_ONLY	Barco: virar à esquerda
+VEH_BOAT_TURN_RIGHT_ONLY	Barco: virar à direita
+VEH_BOAT_ACCELERATE	Barco: acelerar
+VEH_OAR_DRIVEN_BOAT_ACCELERATE	Barco a remo: remar
+VEH_OAR_DRIVEN_BOAT_SPRINT	Barco a remo: remar rápido
+VEH_BOAT_BRAKE	Barco: frear / dar ré
+VEH_BOAT_AIM	Barco: mirar
+VEH_BOAT_ATTACK	Barco: atirar
+VEH_DOCK	Barco: atracar
+VEH_UNDOCK	Barco: desatracar
+VEH_UNDOCK_FROM_ACCELERATE	Barco: desatracar para frente
+VEH_UNDOCK_FROM_REVERSE	Barco: desatracar de ré
+VEH_BOAT_STRAFE	Barco: deslizar para o lado
+VEH_BOAT_STRAFE_LEFT	Barco: deslizar à esquerda
+VEH_BOAT_STRAFE_RIGHT	Barco: deslizar à direita
+VEH_CAR_TURN_LR	Carro: virar
+VEH_CAR_TURN_LEFT_ONLY	Carro: virar à esquerda
+VEH_CAR_TURN_RIGHT_ONLY	Carro: virar à direita
+VEH_CAR_ACCELERATE	Carro: acelerar
+VEH_CAR_BRAKE	Carro: frear / dar ré
+VEH_CAR_AIM	Carro: mirar
+VEH_CAR_ATTACK	Carro: atirar
+VEH_CAR_BOOST	Carro: turbo
+VEH_DRIVE_ASSIST	Assistência ao dirigir
+VEH_COUNTER_JACKING	Impedir o roubo do veículo
+VEH_WHEELCHAIR_ACCELERATE	Cadeira de rodas: acelerar
+VEH_WHEELCHAIR_HANDBRAKE	Cadeira de rodas: freio
+VEH_ARTICULATED_ARM_STICK	Braço mecânico: controlar
+VEH_ARTICULATED_ARM_ATTACHMENT	Braço mecânico: agarrar / soltar
+VEH_ARTICULATED_ARM_MOVE_UD	Braço mecânico: subir / descer
+VEH_INDICATOR_LEFT	Pisca à esquerda
+VEH_INDICATOR_RIGHT	Pisca à direita
+MELEE_STRAFE	Travar no oponente	Mantém você virado para ele durante a briga.
+MELEE_ATTACK_HOLD_ON	Golpe segurado
+MELEE_ATTACK	Golpear
+MELEE_ATTACK_LIGHT	Golpe leve
+MELEE_ATTACK_HEAVY	Golpe forte
+MELEE_ATTACK_COMBO	Sequência de golpes
+MELEE_FIRE	Golpe secundário
+MELEE_FIRE_HOLD_ON	Golpe secundário (segurar)
+MELEE_BLOCK	Bloquear
+MELEE_COUNTER	Contra-atacar
+MELEE_GRAPPLE	Agarrar a pessoa	Funciona sem arma na mão.
+MELEE_GRAPPLE_RELEASE	Soltar a pessoa
+MELEE_GRAPPLE_AUTO_GRAB	Agarrar quem está do lado
+MELEE_GRAPPLE_HOLD_ON	Continuar agarrando
+MELEE_GRAPPLE_ATTACK	Bater em quem está agarrado
+MELEE_GRAPPLE_ATTACK_HOLD_ON	Bater em quem está agarrado (segurar)
+MELEE_GRAPPLE_ATTACK_LIGHT	Agarrado: golpe leve
+MELEE_GRAPPLE_ATTACK_HEAVY	Agarrado: golpe forte
+MELEE_GRAPPLE_TURN	Agarrado: virar
+MELEE_GRAPPLE_MOVE_UP	Agarrado: ir para frente
+MELEE_GRAPPLE_MOVE_DOWN	Agarrado: ir para trás
+MELEE_GRAPPLE_MOVE_LEFT	Agarrado: ir à esquerda
+MELEE_GRAPPLE_MOVE_RIGHT	Agarrado: ir à direita
+MELEE_STANCE_LEFT	Postura à esquerda
+MELEE_STANCE_RIGHT	Postura à direita
+MELEE_STANCE_UD	Postura alta / baixa
+MELEE_STANCE_UP	Postura alta
+MELEE_STANCE_DOWN	Postura baixa
+PARACHUTE_DEPLOY	Abrir o paraquedas
+PARACHUTE_DETACH	Soltar o paraquedas
+PARACHUTE_TURN_LR	Paraquedas: virar
+PARACHUTE_TURN_LEFT_ONLY	Paraquedas: virar à esquerda
+PARACHUTE_TURN_RIGHT_ONLY	Paraquedas: virar à direita
+PARACHUTE_PITCH_UD	Paraquedas: inclinar
+PARACHUTE_PITCH_UP_ONLY	Paraquedas: inclinar para trás
+PARACHUTE_PITCH_DOWN_ONLY	Paraquedas: inclinar para frente
+PARACHUTE_BRAKE_LEFT	Paraquedas: freio esquerdo
+PARACHUTE_BRAKE_RIGHT	Paraquedas: freio direito
+PARACHUTE_SMOKE	Paraquedas: fumaça
+PARACHUTE_TOGGLE_HOLSTER	Paraquedas: guardar / sacar a arma
+PARACHUTE_ATTACK	Paraquedas: atirar
+LOCKPICK_LEFT_LR	Arrombar: mão esquerda, lados
+LOCKPICK_LEFT_UD	Arrombar: mão esquerda, cima / baixo
+LOCKPICK_RIGHT_LR	Arrombar: mão direita, lados
+LOCKPICK_RIGHT_UD	Arrombar: mão direita, cima / baixo
+LOCKPICK_L3	Arrombar: apertar a esquerda (L3)
+LOCKPICK_R3	Arrombar: apertar a direita (R3)
+LOCKPICK_SINGLE_STICK_LR	Arrombar: uma mão, lados
+LOCKPICK_SINGLE_STICK_UD	Arrombar: uma mão, cima / baixo
+SNAPGUN_LR	Pistola de arrombar: lados
+SNAPGUN_UD	Pistola de arrombar: cima / baixo
+STUNT_JUMP_RETRY	Repetir o salto
+STUNT_JUMP_AUTO_START	Salto: começar automático
+STUNT_JUMP_CANCEL_CINEMATIC_CAMERA	Salto: tirar a câmera cinematográfica
+MAP	Mapa
+SHOP_MENU_LEFT	Loja: esquerda
+SHOP_MENU_RIGHT	Loja: direita
+SHOP_MENU_STICK_LEFT	Loja: opção anterior
+SHOP_MENU_STICK_RIGHT	Loja: próxima opção
+FRONTEND_DOWN	Menu: baixo
+FRONTEND_UP	Menu: cima
+FRONTEND_LEFT	Menu: esquerda
+FRONTEND_RIGHT	Menu: direita
+FRONTEND_RDOWN	Menu: botão A
+FRONTEND_RUP	Menu: botão Y
+FRONTEND_RLEFT	Menu: botão X
+FRONTEND_RRIGHT	Menu: botão B
+FRONTEND_AXIS_X	Menu: analógico esquerdo, lados
+FRONTEND_AXIS_Y	Menu: analógico esquerdo, cima / baixo
+FRONTEND_RIGHT_AXIS_X	Menu: analógico direito, lados
+FRONTEND_RIGHT_AXIS_Y	Menu: analógico direito, cima / baixo
+FRONTEND_PAUSE	Pausar / menu do jogo
+FRONTEND_PAUSE_ALTERNATE	Pausar (alternativo)
+FRONTEND_ACCEPT	Menu: confirmar
+FRONTEND_CANCEL	Menu: voltar
+FRONTEND_X	Menu: opção (X)
+FRONTEND_Y	Menu: opção (Y)
+FRONTEND_LB	Menu: aba anterior
+FRONTEND_RB	Menu: próxima aba
+FRONTEND_LT	Menu: gatilho esquerdo
+FRONTEND_RT	Menu: gatilho direito
+FRONTEND_LS	Menu: apertar o analógico esquerdo
+FRONTEND_RS	Menu: apertar o analógico direito
+FRONTEND_LEADERBOARD	Menu: placar
+FRONTEND_SOCIAL_CLUB	Menu: Social Club
+FRONTEND_SOCIAL_CLUB_SECONDARY	Menu: Social Club (secundário)
+FRONTEND_DELETE	Menu: apagar
+FRONTEND_SELECT	Menu: selecionar
+FRONTEND_PHOTO_MODE	Menu: modo foto
+FRONTEND_NAV_UP	Menu: subir
+FRONTEND_NAV_DOWN	Menu: descer
+FRONTEND_NAV_LEFT	Menu: ir à esquerda
+FRONTEND_NAV_RIGHT	Menu: ir à direita
+FRONTEND_MAP_NAV_UP	Mapa: subir
+FRONTEND_MAP_NAV_DOWN	Mapa: descer
+FRONTEND_MAP_NAV_LEFT	Mapa: esquerda
+FRONTEND_MAP_NAV_RIGHT	Mapa: direita
+FRONTEND_MAP_ZOOM	Mapa: zoom
+FRONTEND_MAP_ROTATE_UD	Mapa: inclinar
+FRONTEND_MAP_ROTATE_LR	Mapa: girar
+FRONTEND_MAP_MOVE_UD	Mapa: mover para cima / baixo
+FRONTEND_MAP_MOVE_LR	Mapa: mover para os lados
+GAME_MENU_ACCEPT	Menu do jogo: confirmar
+GAME_MENU_CANCEL	Menu do jogo: voltar
+GAME_MENU_OPTION	Menu do jogo: opção
+GAME_MENU_EXTRA_OPTION	Menu do jogo: opção extra
+GAME_MENU_UP	Menu do jogo: cima
+GAME_MENU_DOWN	Menu do jogo: baixo
+GAME_MENU_LEFT	Menu do jogo: esquerda
+GAME_MENU_RIGHT	Menu do jogo: direita
+GAME_MENU_TAB_LEFT	Menu do jogo: aba anterior
+GAME_MENU_TAB_RIGHT	Menu do jogo: próxima aba
+GAME_MENU_TAB_LEFT_SECONDARY	Menu do jogo: aba anterior (secundária)
+GAME_MENU_TAB_RIGHT_SECONDARY	Menu do jogo: próxima aba (secundária)
+GAME_MENU_SCROLL_FORWARD	Menu do jogo: rolar para frente
+GAME_MENU_SCROLL_BACKWARD	Menu do jogo: rolar para trás
+GAME_MENU_STICK_UP	Menu do jogo: item de cima
+GAME_MENU_STICK_DOWN	Menu do jogo: item de baixo
+GAME_MENU_STICK_LEFT	Menu do jogo: item à esquerda
+GAME_MENU_STICK_RIGHT	Menu do jogo: item à direita
+GAME_MENU_RIGHT_STICK_UP	Menu do jogo: analógico direito, cima
+GAME_MENU_RIGHT_STICK_DOWN	Menu do jogo: analógico direito, baixo
+GAME_MENU_RIGHT_STICK_LEFT	Menu do jogo: analógico direito, esquerda
+GAME_MENU_RIGHT_STICK_RIGHT	Menu do jogo: analógico direito, direita
+GAME_MENU_LS	Menu do jogo: apertar o analógico esquerdo
+GAME_MENU_RS	Menu do jogo: apertar o analógico direito
+GAME_MENU_RIGHT_AXIS_X	Menu do jogo: girar para os lados
+GAME_MENU_RIGHT_AXIS_Y	Menu do jogo: girar para cima / baixo
+GAME_MENU_LEFT_AXIS_X	Menu do jogo: mover para os lados
+GAME_MENU_LEFT_AXIS_Y	Menu do jogo: mover para cima / baixo
+GAME_MENU_TAB_LEFT_ALT	Menu do jogo: aba anterior (alternativa)
+GAME_MENU_TAB_RIGHT_ALT	Menu do jogo: próxima aba (alternativa)
+GAME_MENU_SELECT	Menu do jogo: selecionar
+GAME_MENU_INCREASE_AMOUNT	Menu do jogo: aumentar a quantidade
+GAME_MENU_DECREASE_AMOUNT	Menu do jogo: diminuir a quantidade
+GAME_MENU_INCREASE_SLIDER	Menu do jogo: aumentar a barra
+GAME_MENU_DECREASE_SLIDER	Menu do jogo: diminuir a barra
+GAME_MENU_LEFT_ALT	Menu do jogo: esquerda (alternativa)
+GAME_MENU_RIGHT_ALT	Menu do jogo: direita (alternativa)
+GAME_MENU_UP_ALT	Menu do jogo: cima (alternativa)
+GAME_MENU_DOWN_ALT	Menu do jogo: baixo (alternativa)
+QUIT	Sair da atividade
+DOCUMENT_PAGE_NEXT	Documento: próxima página
+DOCUMENT_PAGE_PREV	Documento: página anterior
+DOCUMENT_SCROLL	Documento: rolar
+DOCUMENT_SCROLL_UP_ONLY	Documento: rolar para cima
+DOCUMENT_SCROLL_DOWN_ONLY	Documento: rolar para baixo
+PREV_WEAPON	Arma anterior (lista)
+NEXT_WEAPON	Próxima arma (lista)
+VEH_SLOWMO_UD	Veículo: câmera lenta
+VEH_SLOWMO_UP_ONLY	Veículo: menos câmera lenta
+VEH_SLOWMO_DOWN_ONLY	Veículo: mais câmera lenta
+MAP_MENU_ACCEPT	Mapa: confirmar
+MAP_MENU_CANCEL	Mapa: voltar
+MAP_MENU_OPTION	Mapa: opção
+MAP_MENU_EXTRA_OPTION	Mapa: opção extra
+MAP_MENU_LEFT	Mapa: opção à esquerda
+MAP_MENU_RIGHT	Mapa: opção à direita
+MAP_MENU_LS	Mapa: apertar o analógico esquerdo
+MAP_MENU_RS	Mapa: apertar o analógico direito
+MAP_MENU_SELECT	Mapa: selecionar
+MAP_POI	Mapa: pontos de interesse
+POI_CARD_CONTEXTUAL	Cartão do local: ação
+POI_CARD_SWAP	Cartão do local: trocar
+POI_CYCLE_NEXT	Próximo ponto de interesse
+POI_CYCLE_PREV	Ponto de interesse anterior
+INTERACT_LOCKON	Focar em alguém	Abre as opções para lidar com a pessoa.
+INTERACT_LOCKON_VEH	Focar no veículo
+INTERACT_LOCKON_NEG	Pessoa: provocar
+INTERACT_LOCKON_POS	Pessoa: cumprimentar
+INTERACT_LOCKON_NEG_ALTERNATE	Pessoa: provocar (alternativo)
+INTERACT_LOCKON_ROB	Pessoa: roubar
+INTERACT_LOCKON_Y	Pessoa: opção (Y)
+INTERACT_LOCKON_A	Pessoa: opção (A)
+INTERACT_NEG	Provocar
+INTERACT_POS	Cumprimentar
+INTERACT_OPTION1	Interação: opção 1
+INTERACT_OPTION2	Interação: opção 2
+INTERACT_LOCKON_TRACK_ANIMAL	Rastrear o animal
+INTERACT_LOCKON_TARGET_INFO	Informações do alvo
+INTERACT_LOCKON_STUDY_BINOCULARS	Estudar com o binóculo
+INTERACT_LOCKON_STUDY_BINOCULARS_ALT	Estudar com o binóculo (alternativo)
+INTERACT_MIDDLE_FINGER	Mostrar o dedo do meio
+EMOTE_ACTION	Gesto: ação
+EMOTE_TAUNT	Gesto: provocar
+EMOTE_GREET	Gesto: cumprimentar
+EMOTE_COMM	Gesto: comunicar
+EMOTE_DANCE	Gesto: dançar
+QUICK_EQUIP_ITEM	Equipar o item rápido
+CURSOR_ACCEPT_DOUBLE_CLICK	Cursor: confirmar (duplo clique)
+CURSOR_ACCEPT_HOLD	Cursor: confirmar (segurar)
+CURSOR_ACCEPT	Cursor: confirmar
+CURSOR_CANCEL	Cursor: voltar
+CURSOR_CANCEL_DOUBLE_CLICK	Cursor: voltar (duplo clique)
+CURSOR_CANCEL_HOLD	Cursor: voltar (segurar)
+CURSOR_X	Cursor: lados
+CURSOR_Y	Cursor: cima / baixo
+CURSOR_SCROLL_UP	Cursor: rolar para cima
+CURSOR_SCROLL_DOWN	Cursor: rolar para baixo
+CURSOR_SCROLL_CLICK	Cursor: clique da roda
+CURSOR_SCROLL_DOUBLE_CLICK	Cursor: duplo clique da roda
+CURSOR_SCROLL_HOLD	Cursor: segurar a roda
+CURSOR_FORWARD_CLICK	Cursor: botão avançar
+CURSOR_FORWARD_DOUBLE_CLICK	Cursor: avançar (duplo clique)
+CURSOR_FORWARD_HOLD	Cursor: avançar (segurar)
+CURSOR_BACKWARD_CLICK	Cursor: botão voltar
+CURSOR_BACKWARD_DOUBLE_CLICK	Cursor: botão voltar (duplo clique)
+CURSOR_BACKWARD_HOLD	Cursor: botão voltar (segurar)
+MP_TEXT_CHAT_ALL	Chat de texto
+PUSH_TO_TALK	Falar no microfone
+DROP	Largar
+PICKUP_CARRIABLE	Pegar e carregar
+PICKUP_CARRIABLE2	Pegar e carregar 2
+REVIVE	Reviver
+INTERACT_HIT_CARRIABLE	Bater em quem você carrega
+LOOT	Saquear
+LOOT2	Saquear 2
+LOOT3	Saquear 3
+FEED_INTERACT	Abrir a notificação
+FEED_MESSAGE_ACCEPT	Mensagem: aceitar
+FEED_MESSAGE_BACK	Mensagem: voltar
+FEED_MESSAGE_X	Mensagem: opção (X)
+FEED_MESSAGE_Y	Mensagem: opção (Y)
+FEED_MESSAGE_START	Mensagem: abrir
+SHOP_BUY	Loja: comprar
+SHOP_SELL	Loja: vender
+SHOP_SPECIAL	Loja: especial
+SHOP_BOUNTY	Loja: recompensa
+SHOP_CHANGE_CURRENCY	Loja: trocar a moeda
+QUICK_USE_ITEM	Usar o item rápido
+QUICK_USE_ITEM_ALT	Usar o item rápido (alternativo)
+PROMPT_PAGE_NEXT	Mais opções na tela	Passa para as próximas opções que o jogo mostra.
+CONSUMABLE_INFO_CARD	Informações do consumível
+SPORTS_ALTERNATE_ATTACK	Esportes: jogada alternativa
+SPORTS_DETAIL_SIGHT	Esportes: visão de detalhe
+SPORTS_LEFT_AXIS_X	Esportes: analógico esquerdo, lados
+SPORTS_LEFT_AXIS_Y	Esportes: analógico esquerdo, cima / baixo
+SPORTS_RIGHT_AXIS_X	Esportes: analógico direito, lados
+SPORTS_RIGHT_AXIS_Y	Esportes: analógico direito, cima / baixo
+SPORTS_DETAIL_SIGHT_ALT_POS	Esportes: detalhe, aumentar
+SPORTS_DETAIL_SIGHT_ALT_NEG	Esportes: detalhe, diminuir
+CATCH	Pegar no ar
+CATCH_HOLD	Pegar no ar (segurar)
+MINIGAME_QUIT	Minijogo: sair
+MINIGAME_RETRY	Minijogo: tentar de novo
+MINIGAME_ACTION	Minijogo: ação
+MINIGAME_FISHING_RESET_CAST	Pesca: recolher e lançar de novo
+MINIGAME_FISHING_RELEASE_FISH	Pesca: soltar o peixe
+MINIGAME_FISHING_KEEP_FISH	Pesca: ficar com o peixe
+MINIGAME_FISHING_HOOK	Pesca: fisgar
+MINIGAME_FISHING_LEFT_AXIS_X	Pesca: andar para os lados
+MINIGAME_FISHING_LEFT_AXIS_Y	Pesca: andar para frente / trás
+MINIGAME_FISHING_RIGHT_AXIS_X	Pesca: vara para os lados
+MINIGAME_FISHING_RIGHT_AXIS_Y	Pesca: vara para cima / baixo
+MINIGAME_FISHING_RIGHT_AXIS_DOWN_ONLY	Pesca: vara para baixo
+MINIGAME_FISHING_LEAN_LEFT	Pesca: inclinar à esquerda
+MINIGAME_FISHING_LEAN_RIGHT	Pesca: inclinar à direita
+MINIGAME_FISHING_QUICK_EQUIP	Pesca: equipar rápido
+MINIGAME_FISHING_REEL_SPEED_UP	Pesca: recolher mais rápido
+MINIGAME_FISHING_REEL_SPEED_DOWN	Pesca: recolher mais devagar
+MINIGAME_FISHING_REEL_SPEED_AXIS	Pesca: velocidade do molinete
+MINIGAME_FISHING_MANUAL_REEL_IN	Pesca: recolher a linha
+MINIGAME_FISHING_MANUAL_REEL_OUT_MODIFER	Pesca: soltar a linha
+MINIGAME_FISHING_CHANGE_LURE	Pesca: trocar a isca
+PC_FREE_LOOK	Olhar livre
+SCRIPT_LEFT_AXIS_X	Missão: analógico esquerdo, lados
+SCRIPT_LEFT_AXIS_Y	Missão: analógico esquerdo, cima / baixo
+SCRIPT_RIGHT_AXIS_X	Missão: analógico direito, lados
+SCRIPT_RIGHT_AXIS_Y	Missão: analógico direito, cima / baixo
+SCRIPT_RUP	Missão: botão Y
+SCRIPT_RDOWN	Missão: botão A
+SCRIPT_RLEFT	Missão: botão X
+SCRIPT_RRIGHT	Missão: botão B
+SCRIPT_LB	Missão: botão LB
+SCRIPT_RB	Missão: botão RB
+SCRIPT_LT	Missão: gatilho esquerdo
+SCRIPT_RT	Missão: gatilho direito
+SCRIPT_LS	Missão: apertar o analógico esquerdo
+SCRIPT_RS	Missão: apertar o analógico direito
+SCRIPT_PAD_UP	Missão: direcional cima
+SCRIPT_PAD_DOWN	Missão: direcional baixo
+SCRIPT_PAD_LEFT	Missão: direcional esquerda
+SCRIPT_PAD_RIGHT	Missão: direcional direita
+SCRIPT_SELECT	Missão: selecionar
+SCRIPTED_FLY_UD	Mosca: frente / trás
+SCRIPTED_FLY_LR	Mosca: lados
+SCRIPTED_FLY_ZUP	Mosca: subir
+SCRIPTED_FLY_ZDOWN	Mosca: descer
+OPEN_POCKET_MENU	Abrir o menu de bolso
+DIVE_ASCEND	Subir para a superfície
+DANCE	Dançar
+DANCE_STRAFE	Dança: mover-se de lado
+DANCE_LOCK_STATE	Dança: travar o passo
+DANCE_TOGGLE_INTIMATE	Dança: dançar junto
+DANCE_FLOURISH	Dança: floreio
+DANCE_MOVE_A	Dança: passo A
+DANCE_MOVE_B	Dança: passo B
+DANCE_MOVE_C	Dança: passo C
+DANCE_MOVE_D	Dança: passo D
+DANCE_MOVE_E	Dança: passo E
+MINIGAME_PUZZLE_LT	Quebra-cabeça: gatilho esquerdo
+MINIGAME_PUZZLE_RT	Quebra-cabeça: gatilho direito
+MINIGAME_PUZZLE_RB	Quebra-cabeça: botão RB
+MINIGAME_PUZZLE_LB	Quebra-cabeça: botão LB
+MINIGAME_TOUCH_SWIPE_UP	Tela de toque: deslizar para cima
+MINIGAME_TOUCH_SWIPE_DOWN	Tela de toque: deslizar para baixo
+MINIGAME_USE_PLUNGER	Minijogo: usar o desentupidor
+MINIGAME_USE_WRENCH	Minijogo: usar a chave
+MINIGAME_LEFT_ACTION	Minijogo: ação da esquerda
+MINIGAME_RIGHT_ACTION	Minijogo: ação da direita
+MINIGAME_ARCADE_BEAT_EM_UP_PICKUP	Fliperama de luta: pegar
+MINIGAME_ARCADE_BEAT_EM_UP_DROP	Fliperama de luta: largar
+MINIGAME_ARCADE_BEAT_EM_UP_DEFEND	Fliperama de luta: defender
+MINIGAME_ARCADE_HUNTER_RELOAD	Fliperama de caça: recarregar
+MINIGAME_ARCADE_HUNTER_SHOOT	Fliperama de caça: atirar
+MINIGAME_ARCADE_HUNTER_CROSSHAIR_X	Fliperama de caça: mira, lados
+MINIGAME_ARCADE_HUNTER_CROSSHAIR_Y	Fliperama de caça: mira, cima / baixo
+MINIGAME_ARCADE_HUNTER_WEAPON_NEXT	Fliperama de caça: próxima arma
+MINIGAME_ARCADE_HUNTER_WEAPON_PREV	Fliperama de caça: arma anterior
+MINIGAME_ARCADE_TWINSHOOTER_RELOAD	Fliperama de tiro: recarregar
+MINIGAME_ARCADE_TWINSHOOTER_POWER	Fliperama de tiro: poder
+MINIGAME_ARCADE_TWINSHOOTER_WEAPON_NEXT	Fliperama de tiro: próxima arma
+MINIGAME_ARCADE_SURVIVOR_SPRINT	Fliperama de sobrevivência: correr
+MINIGAME_ARCADE_SURVIVOR_PICKUP	Fliperama de sobrevivência: pegar
+MINIGAME_ARCADE_SURVIVOR_MEDKIT	Fliperama de sobrevivência: curar
+MINIGAME_ARCADE_PAUSE	Fliperama: pausar
+MINIGAME_MOVE_LR	Minijogo: mover para os lados
+MINIGAME_MOVE_UD	Minijogo: mover para cima / baixo
+ACTIVITY_SHOW_SCOREBOARD	Mostrar o placar
+MINIGAME_BARBECUE_FLIP	Churrasco: virar
+MINIGAME_BARBECUE_PRESS	Churrasco: prensar
+MINIGAME_BARBECUE_FLOURISH	Churrasco: floreio
+MINIGAME_BARBECUE_SERVE	Churrasco: servir
+VEHICLE_RESET	Recolocar o veículo na pista
+MINIGAME_POOL_REPOSITION_CUE_BALL_UD	Sinuca: mover a bola, frente / trás
+MINIGAME_POOL_REPOSITION_CUE_BALL_LR	Sinuca: mover a bola, lados
+MINIGAME_POOL_SHOOT_UD	Sinuca: tacada
+MINIGAME_POOL_SET_CUE_BALL_POSITION	Sinuca: confirmar a bola branca
+MINIGAME_POOL_ADJUST_AIM_LR	Sinuca: ajustar a mira
+MINIGAME_POOL_RESET_SPIN	Sinuca: zerar o efeito
+MINIGAME_POOL_SET_POWER	Sinuca: definir a força
+MINIGAME_ROTATE_LEFT_STICK_X	Minijogo: girar a esquerda, lados
+MINIGAME_ROTATE_LEFT_STICK_Y	Minijogo: girar a esquerda, cima / baixo
+MINIGAME_ROTATE_RIGHT_STICK_X	Minijogo: girar a direita, lados
+MINIGAME_ROTATE_RIGHT_STICK_Y	Minijogo: girar a direita, cima / baixo
+MINIGAME_TOPDOWN_AIM_UD	Minijogo visto de cima: mira, cima / baixo
+MINIGAME_TOPDOWN_AIM_LR	Minijogo visto de cima: mira, lados
+MINIGAME_SHAVE	Minijogo: raspar
+HUD_QUICK_SELECT_RIGHT_AXIS_X	Roda: apontar para os lados
+HUD_QUICK_SELECT_RIGHT_AXIS_Y	Roda: apontar para cima / baixo
+HUD_QUICK_SELECT_NEXT_WHEEL	Roda: próxima roda
+HUD_QUICK_SELECT_NEXT_ITEM	Roda: próximo item
+HUD_QUICK_SELECT_PREV_ITEM	Roda: item anterior
+HUD_QUICK_SELECT_QUICK_USE_PRIMARY	Roda: usar o item (principal)
+HUD_QUICK_SELECT_QUICK_USE_SECONDARY	Roda: usar o item (secundário)
+HUD_QUICK_SELECT_QUICK_USE_RDOWN	Roda: usar o item (A)
+HUD_QUICK_SELECT_QUICK_USE_RRIGHT	Roda: usar o item (B)
+HUD_QUICK_SELECT_ENTER_MODIFY_MODE	Roda: personalizar a arma
+HUD_QUICK_SELECT_EXIT_MODIFY_MODE	Roda: sair da personalização
+HUD_QUICK_SELECT_DROP_TARGET	Roda: largar o item
+HUD_QUICK_SELECT_DROP_TARGET_LOOT	Roda: largar o saque
+HUD_QUICK_SELECT_CHANGE_AMMO	Roda: trocar a munição
+HUD_QUICK_SELECT_TOGGLE_FLASHLIGHT	Roda: lanterna da arma
+HUD_QUICK_SELECT_TOGGLE_SUPPRESSOR	Roda: silenciador
+HUD_QUICK_SELECT_TOGGLE_STATS	Roda: ver os atributos
+HUD_QUICK_SELECT_TOGGLE_STATS_ALT	Roda: ver os atributos (alternativo)
+HUD_QUICK_SELECT_STOW_TARGET	Roda: guardar o item
+HUD_QUICK_SELECT_TRAY_LEFT	Roda: bandeja à esquerda
+HUD_QUICK_SELECT_TRAY_RIGHT	Roda: bandeja à direita
+HUD_QUICK_SELECT_STICK_LEFT	Roda: esquerda
+HUD_QUICK_SELECT_STICK_RIGHT	Roda: direita
+HUD_QUICK_SELECT_STICK_UP	Roda: cima
+HUD_QUICK_SELECT_STICK_DOWN	Roda: baixo
+HUD_QUICK_SELECT_AUDIO_UP	Rádio: opção de cima
+HUD_QUICK_SELECT_AUDIO_DOWN	Rádio: opção de baixo
+HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE	Rádio: tocar / pausar
+HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE	Rádio: diminuir o volume
+HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE	Rádio: aumentar o volume
+HUD_QUICK_SELECT_AUDIO_VOLUME_CYCLE	Rádio: mudar o volume
+HUD_QUICK_SELECT_AUDIO_SELECTION_PREV	Rádio: estação anterior
+HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT	Rádio: próxima estação
+HUD_QUICK_SELECT_AUDIO_TRACK_SKIP	Rádio: pular a música
+HUD_QUICK_SELECT_AUDIO_TRACK_REVERSE	Rádio: voltar a música
+HUD_STATS_PAGE_NEXT	Estatísticas: próxima página
+HUD_CARD_NEXT	Próximo cartão na tela
+BUDDY_WEAPON_HANDOVER	Entregar a arma ao parceiro
+AMBIENT_INFO_INSPECT	Examinar a informação
+AMBIENT_INFO_INSPECT_ZOOM	Examinar a informação: zoom
+RACE_RESPAWN	Corrida: voltar à pista
+RACE_QUIT	Corrida: desistir
+LADDER_SLIDE	Escorregar na escada
+WEAPON_HOMING_NEW_TARGET	Míssil: próximo alvo
+SHOVE	Empurrar
+SCOPED_DETONATE	Detonar pela mira
+PHONE_NOTIFICATION_ACCEPT	Notificação do celular: aceitar
+PHONE_NOTIFICATION_REJECT	Notificação do celular: recusar
+ROBBERY_INSPECT	Assalto: examinar
+ROBBERY_INSPECT_EXIT	Assalto: parar de examinar
+ON_FOOT_NEXT_RADIO	A pé: próxima rádio
+ON_FOOT_RADIO_ON_OFF	A pé: rádio (ligar / desligar)

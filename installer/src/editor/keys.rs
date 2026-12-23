@@ -3,6 +3,7 @@
 //!
 //! Ported from ClearW0lf's truekeys editor (GPL-3.0-or-later, used here under GPL-3.0).
 
+use crate::i18n::tr;
 use eframe::egui;
 
 const NAMED: &[&str] = &[
@@ -86,6 +87,11 @@ pub fn key_label(k: &str) -> String {
         "NumSub" => "Num -",
         "NumDiv" => "Num /",
         "NumDecimal" => "Num .",
+        "Space" => "Space",
+        "Up" => "Up arrow",
+        "Down" => "Down arrow",
+        "Left" => "Left arrow",
+        "Right" => "Right arrow",
         "Mouse1" => "Left click",
         "Mouse2" => "Right click",
         "Mouse3" => "Middle click",
@@ -100,7 +106,7 @@ pub fn key_label(k: &str) -> String {
             return k.to_string();
         }
     };
-    s.to_string()
+    tr(s).to_string()
 }
 
 /// The truekeys name of a key egui reports. egui doesn't tell the numpad's digits from the top
