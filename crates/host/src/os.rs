@@ -79,8 +79,18 @@ pub fn sony_pad_connected() -> bool {
         return true;
     }
     // PengVIn has no Windows device list; Wine's may show a mapped controller under another maker.
-    // Both run on Linux, where the kernel's own list has it (system calls: never on Windows).
-    (crate::native::on() || WINE_GET_VERSION.get() != 0) && crate::native::os::sony_pad_in_sysfs()
+    // Both have the kernel's own list. On PengVIn by system calls; under Wine by its Z: drive: newer
+    // ones (Proton 11) take a system call made from Windows code for one of their own and crash
+    // (#150), and on macOS there is no such list to read.
+    if crate::native::on() {
+        return crate::native::os::sony_pad_in_sysfs();
+    }
+    WINE_GET_VERSION.get() != 0 && (0..32u8).any(sony_pad_on_wine_drive)
+}
+
+fn sony_pad_on_wine_drive(i: u8) -> bool {
+    let path = crate::sys::WidePath::join(&[], &alloc::format!("Z:\\sys\\class\\hidraw\\hidraw{i}\\device\\uevent"));
+    crate::sys::read_file(&path, 512).is_some_and(|text| crate::native::os::uevent_is_sony_pad(&text))
 }
 
 fn sony_pad_in_windows_list() -> bool {

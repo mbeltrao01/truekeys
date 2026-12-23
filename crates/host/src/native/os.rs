@@ -151,7 +151,7 @@ pub fn sony_pad_in_sysfs() -> bool {
 }
 
 /// A uevent's `HID_ID=0003:0000054C:00000CE6` line names a PlayStation controller.
-fn uevent_is_sony_pad(text: &[u8]) -> bool {
+pub(crate) fn uevent_is_sony_pad(text: &[u8]) -> bool {
     text.split(|&c| c == b'\n').any(|line| {
         let Some(id) = line.strip_prefix(b"HID_ID=") else { return false };
         let mut f = id.split(|&c| c == b':');
