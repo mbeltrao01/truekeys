@@ -28,6 +28,12 @@ const SMOOTHING_MS: u64 = 35;
 pub struct Steer(Aim);
 
 impl Steer {
+    /// A drone turned by the right stick (drone.rs): that stick's place (right +, down +).
+    pub fn step_look(&mut self, (dx, dy): (i32, i32), sensitivity: f32, vertical: f32, dt_ms: u64, invert_y: bool) -> (f32, f32) {
+        let dy = if invert_y { -dy } else { dy };
+        self.0.step_with((dx, dy), sensitivity, vertical, dt_ms, Shape::Position { deadzone: DEADZONE, smoothing_ms: SMOOTHING_MS })
+    }
+
     /// A helicopter (`[mouse] heli_steer`): up / down is the pitch as in a plane, sideways banks it.
     pub fn step_heli(&mut self, (dx, dy): (i32, i32), sensitivity: f32, vertical: f32, dt_ms: u64, invert_y: bool) -> impl Iterator<Item = (usize, f32)> {
         let dy = if invert_y { -dy } else { dy };

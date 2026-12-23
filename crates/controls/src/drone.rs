@@ -1,7 +1,8 @@
 //! The scripted drone in "Close Surveillance" counts as a helicopter (vehicle kind 5), but it turns
 //! on the right stick (`LOOK_LR`, "Rotate" in its prompts) and its camera is fixed to it, so the
 //! sideways mouse, which only turns the camera, did nothing there. In the drone the mouse is that
-//! stick (see `cable.rs` for the push timing). A real helicopter reads its own yaw actions
+//! stick (shaped as in `plane.rs`) and the `[drone]` section has the keys, as the fly's: the drone reads
+//! the pitch, the roll and the throttle, not the yaw A / D have in a helicopter. A real helicopter reads its own yaw actions
 //! (A / D) as well, and there the mouse stays the camera's.
 
 /// The right stick sideways: vehicle yaw in a helicopter, the drone's "Rotate".

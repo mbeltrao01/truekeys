@@ -24,6 +24,22 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.2
+
+From a play session's log; the changes themselves are not tried in the game yet.
+
+- Photo mode opened from a car has the keys it has on foot: W / S move the camera forward / back too.
+- The mission drone flies like the fly: the mouse turns it (smoothly), W / S and A / D move it, Space
+  and Ctrl are its height. A new `[drone]` section has the keys.
+- The wheel and the mouse buttons work on the pause menu's other tabs: the map kept them after
+  switching tabs.
+- Holding the character menu's key in a vehicle, Q confirms the character without opening the radio
+  (`[switch]`).
+- The "everything near WASD" preset: L Alt held opens the character menu and Q confirms (both on one
+  key never confirmed); L Ctrl crouches on a tap and rests when held (the first tap of the double
+  press crouched before the rest); V changes the camera as soon as it is pressed; X only holsters
+  (the game never reads its drop action: drop in the weapon wheel, Tab + Ctrl).
+
 ### 0.10.1
 
 Not tried in the game yet.

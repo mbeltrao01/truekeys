@@ -56,12 +56,14 @@ pub static STATES: &[State] = &[
     st("bicycle", "Bicycle", "Vehicles", &["bicycle"], &["vehicle", "bicycle"], None, false),
     st("boat", "Boat", "Vehicles", &["boat"], &["vehicle", "boat"], None, false),
     st("heli", "Helicopter", "Vehicles", &["heli"], &["vehicle", "air"], None, false),
+    st("drone", "Drone", "Vehicles", &["drone", "heli"], &["vehicle", "air"], Some("While you fly a mission's drone: the mouse turns it, these keys are its speed and height."), false),
     st("plane", "Plane", "Vehicles", &["plane"], &["vehicle", "air"], None, false),
     st("passenger", "Passenger", "Vehicles", &["passenger"], &["vehicle"], None, false),
     st("radio", "Radio menu", "Vehicles", &["radio"], &["wheel"], Some("While the vehicle / radio menu is open; keys not set here keep driving."), false),
     st("radio_tabs", "Radio rail", "Vehicles", &["radio_tabs", "radio"], &["wheel"], Some("In the radio menu with right mouse held: the wheel moves the left rail."), false),
     st("radio_episodes", "Radio episodes", "Vehicles", &["radio_episodes", "radio"], &["wheel"], Some("The radio's On Demand episode list."), false),
     st("talk", "Talking", "Vehicles", &["talk", "car"], &["vehicle"], Some("While Y is held in a vehicle next to someone: greet or taunt them."), false),
+    st("switch", "Switching character", "Vehicles", &["switch", "car"], &["vehicle"], Some("While the character menu's key is held in a vehicle. Q confirms; keys not set here act as in the car."), false),
     st("menu", "Menus", "Menus", &["menu"], &["menu"], Some("Pause menu, cutscenes, shops. These keep the usual PC extras (Esc, Backspace, right click = back)."), true),
     st("map", "Map", "Menus", &["map", "menu"], &["menu"], Some("While the world map is open; keys not set here fall through to the menus."), true),
 ];
@@ -619,6 +621,7 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
             "talk" => tr("Talk to the person (hold)").to_string(),
             "radio_tabs" => tr("Radio rail (hold)").to_string(),
             "radio_episodes" => tr("Radio episodes").to_string(),
+            "switch" => tr("Switch character (hold)").to_string(),
             l => tf("{} layer", &[&prettify(l)]),
         };
         return (label, Category::Vehicle);
@@ -829,6 +832,7 @@ fn note_of(word: &str) -> Option<String> {
             "talk" => tr("Talk to the person (hold)").to_string(),
             "radio_tabs" => tr("Radio rail (hold)").to_string(),
             "radio_episodes" => tr("Radio episodes").to_string(),
+            "switch" => tr("Switch character (hold)").to_string(),
             _ => tf("{} layer", &[&prettify(l)]),
         });
     }

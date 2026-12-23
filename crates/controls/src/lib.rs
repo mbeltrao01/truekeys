@@ -53,6 +53,7 @@ mod grate;
 #[cfg_attr(test, allow(dead_code))]
 mod radiomenu;
 mod fly;
+mod photo;
 mod rstick;
 #[cfg_attr(test, allow(dead_code))]
 mod cable;
@@ -508,8 +509,7 @@ mod game {
         /// The helicopter / drone is turned by the right stick (drone.rs): the mouse sideways
         /// as that stick, and the last step's time.
         drone: bool,
-        drone_stick: crate::cable::Stick,
-        drone_stick_y: crate::cable::Stick,
+        drone_stick: crate::plane::Steer,
         drone_ms: u64,
         drone_watch_ms: u64,
         /// When the pressure actions' states were last looked up.
@@ -603,6 +603,8 @@ mod game {
         menu_scrolling: bool,
         /// The fly (fly.rs): its reads, whether `[fly]` is in front, whether the mouse turns it.
         fly_watch: crate::fly::Watch,
+        photo_watch: crate::photo::Watch,
+        photo: bool,
         fly: bool,
         fly_look: bool,
         /// When each held key with a `repeat(..)` target went down.
@@ -2128,7 +2130,9 @@ mod game {
         }
         // The world map (worldmap.rs): movement keys pan it, the wheel zooms it, a left-button drag pans
         // it; a left click without a drag does what [menu] says (accept: a waypoint).
-        let on_map = state == "menu" && k.installed_map && crate::worldmap::open(now, 300);
+        hooks::learn::set_tracking(hooks::learn::MAP_READS, state == "menu" && k.installed_map);
+        let on_map = state == "menu" && k.installed_map && crate::worldmap::open(now, 300)
+            && !crate::worldmap::behind_a_tab(hooks::learn::read_recently);
         let mut map_click: Option<u16> = None;
         if on_map && !k.map_open {
             crate::worldmap::reset_cursor();
@@ -2249,7 +2253,6 @@ mod game {
         if drone != k.drone {
             k.drone = drone;
             k.drone_stick = Default::default();
-            k.drone_stick_y = Default::default();
             k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
         }
         let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
@@ -2290,7 +2293,9 @@ mod game {
                 if fly_look { ", the mouse turns it" } else { "" }
             ));
         }
-        crate::fly::mute(if fly {
+        // The drone's W / S fly it, and the native throttle on them is let go, as the fly's.
+        let drone_keys = drone && k.cfg.has_section("drone");
+        crate::fly::mute(if fly || drone_keys {
             // SAFETY: as for play_state; reads only.
             crate::fly::HEIGHT.map(|id| unsafe { hooks::action_state(base, id) }.unwrap_or(0))
         } else {
@@ -2607,7 +2612,13 @@ mod game {
         let aim = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here;
         // A plane with the mouse as its stick (plane.rs), unless the look key is held.
         // The same for a helicopter with `heli_steer`.
-        let steered = (state == "plane" && k.cfg.mouse.plane_steer) || (state == "heli" && k.cfg.mouse.heli_steer);
+        // Photo mode from a vehicle has the keys it has on foot (photo.rs).
+        hooks::learn::set_tracking(hooks::learn::PHOTO_READS, in_vehicle && state != "passenger");
+        let photo = k.photo_watch.step(now, state, hooks::learn::read_recently);
+        if core::mem::replace(&mut k.photo, photo) != photo {
+            k.log.line(if photo { "PHOTO photo mode in a vehicle: the keys are the ones on foot" } else { "PHOTO over" });
+        }
+        let steered = !photo && !drone && ((state == "plane" && k.cfg.mouse.plane_steer) || (state == "heli" && k.cfg.mouse.heli_steer));
         let plane = steered && !k.cfg.plane_look_key.is_some_and(|l| held.contains(&l));
         let plane_dt = now.saturating_sub(core::mem::replace(&mut k.plane_ms, now));
         if plane != k.plane {
@@ -2643,7 +2654,7 @@ mod game {
         }
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
         let car_shop = state == "car" && (shop_tabs || shop_accept);
-        let binding_state = if car_shop { "foot" } else { state };
+        let binding_state = if car_shop || photo { "foot" } else { state };
         let mut chain = k.cfg.chain(binding_state, aim);
         // A key holding the weapon wheel (Tab = pad:LB): the [wheel] section first, no aim layer.
         let wheel_key = held.iter().any(|&c| {
@@ -2679,7 +2690,7 @@ mod game {
             layers.insert(0, String::from("melee"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
-        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly")] {
+        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly"), (drone_keys, "drone")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
                 layers.push(String::from(n));
             }
@@ -3342,14 +3353,12 @@ mod game {
             // mouse here (its heading would not turn the vehicle).
             camera::NATIVE_ON.store(false, Ordering::Release);
             let (dx, dy) = camera::take();
-            let sens = k.cfg.mouse.wheel_sensitivity;
-            let v = k.drone_stick.step(dx, sens, drone_dt);
-            if let (Some(id), true) = (k.ids.look_lr, v != 0.0) {
-                *values.entry(id).or_insert(0.0) += v;
-            }
-            let v = k.drone_stick_y.step(dy, sens, drone_dt);
-            if let (Some(id), true) = (k.ids.look_ud, v != 0.0) {
-                *values.entry(id).or_insert(0.0) += v;
+            let m = k.cfg.mouse;
+            let (x, y) = k.drone_stick.step_look((dx, dy), m.plane_sensitivity, m.vertical_sensitivity, drone_dt, m.invert_y);
+            for (id, v) in [(k.ids.look_lr, x), (k.ids.look_ud, y)] {
+                if let (Some(id), true) = (id, v != 0.0) {
+                    *values.entry(id).or_insert(0.0) += v;
+                }
             }
             k.cam_pending = None;
         } else if pool_shot && live && !wheel_now {
@@ -4398,7 +4407,6 @@ mod game {
                 cable_watch_ms: 0,
                 drone: false,
                 drone_stick: Default::default(),
-                drone_stick_y: Default::default(),
                 drone_ms: 0,
                 drone_watch_ms: 0,
                 pressure_states_ms: 0,
@@ -4441,6 +4449,8 @@ mod game {
                 menu_scroll: Default::default(),
                 menu_scrolling: false,
                 fly_watch: Default::default(),
+                photo_watch: Default::default(),
+                photo: false,
                 fly: false,
                 fly_look: false,
                 repeat_from: BTreeMap::new(),

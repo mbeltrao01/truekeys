@@ -29,7 +29,7 @@ pub static PRESETS: &[Preset] = &[
     Preset {
         id: "near",
         label: "Close to WASD (RDR2 / GTA 5)",
-        description: "No arrows or numpad in play. L Alt held switches character, tapped uses the quick item. Middle mouse is the phone. V: camera, held weapon special / scope. X: holster, held drops the weapon. B: ping, held the second option. L Ctrl twice (held the second time) rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
+        description: "No arrows or numpad in play. L Alt held opens the character menu (Q confirms), tapped uses the quick item. Middle mouse is the phone. V: camera; aiming, held, scope / weapon special. X: holster. B: ping, held the second option. L Ctrl tapped crouches, held rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
         caution: Some("Not tried in the game yet. It uses the spare keys F25 to F32, which are new: if one of these keys does nothing, go back to the default and report it."),
     },
     Preset {
@@ -296,11 +296,27 @@ fn apply_near(doc: &Doc) -> Applied {
             Ok((out, Vec::new()))
         });
     }
+    // What this preset did up to 0.10.1 and didn't work in the game.
+    r.step("Lines of an earlier version of this preset", |d| {
+        let mut out = move_words_only(d, "F26", "Q", &["SWITCH_CHARACTER".into()])?.0;
+        out = move_words_only(&out, "F28", "Down", &["DROP_WEAPON".into()])?.0;
+        for (key, was, now) in [("V", "short:key:F20 hold:key:F27", ""), ("X", "short:key:Tab hold:key:F28", "tap:key:Tab")] {
+            if effective_words(&out, "foot", key).is_some_and(|w| w.join(" ") == was) {
+                out = if now.is_empty() { remove_bind(&out, "foot", key)?.0 } else { set_bind(&out, "foot", key, now)?.0 };
+            }
+        }
+        Ok((out, Vec::new()))
+    });
     r.split_words("Character menu, quick item, fire mode off the right arrow", "Right", "F25", &[
         "SHOW_SWITCH_CHARACTER", "TAG_TARGET", "QUICK_USE_ITEM", "SWITCH_FIRING_MODE", "WEAPON_SPECIAL_TWO", "OPEN_POCKET_MENU", "OPEN_PHOTO_MODE", "SPORTS_DETAIL_SIGHT_ALT_POS", "ACTIVITY_SHOW_SCOREBOARD",
     ]);
-    r.split_words("Character switch off Q", "Q", "F26", &["SWITCH_CHARACTER"]);
-    set(&mut r, "L Alt: those; held, switches character", "common", "LAlt", "key:F25 hold:key:F26");
+    set(&mut r, "L Alt: those; held, the character menu (Q confirms)", "common", "LAlt", "key:F25");
+    r.step("In a vehicle too, without the radio", |d| {
+        need_section(d, "switch")?;
+        let (x, _) = set_bind(d, "vehicle", "LAlt", "key:F25 layer:switch")?;
+        let right = effective_words(&x, "vehicle", "Right").is_some_and(|w| w == ["layer:switch"]);
+        if right { Ok(remove_bind(&x, "vehicle", "Right")?) } else { Ok((x, Vec::new())) }
+    });
     r.split_words("Phone on the middle mouse button", "N", "Mouse3", &["PHONE"]);
     r.split_words("Answering it too", "Up", "Mouse3", &["PHONE_RESPOND", "PHONE_CAMERA_TAP"]);
     r.step("Look behind stays on C only", |d| {
@@ -311,10 +327,7 @@ fn apply_near(doc: &Doc) -> Applied {
         Ok(remove_bind(d, "foot", "Mouse3")?)
     });
     r.split_words("Scope and weapon special off the up arrow", "Up", "F27", &["TOGGLE_WEAPON_SCOPE", "WEAPON_SPECIAL", "SPORTS_DETAIL_SIGHT"]);
-    set(&mut r, "V on foot: camera; held, weapon special", "foot", "V", "short:key:F20 hold:key:F27");
-    set(&mut r, "V aiming: down the sight; held, scope", "aim", "V", "short:key:F19 hold:key:F27");
-    r.split_words("Drop weapon off the down arrow", "Down", "F28", &["DROP_WEAPON"]);
-    set(&mut r, "X: holster; held, drops the weapon", "foot", "X", "short:key:Tab hold:key:F28");
+    set(&mut r, "V aiming: down the sight; held, scope or weapon special", "aim", "V", "short:key:F19 hold:key:F27");
     r.split_words("Second option, other hand, player menu off the left arrow", "Left", "F29", &[
         "CONTEXT_SECONDARY", "ITEM_HAND_SWAP", "PLAYER_MENU", "QUICK_USE_ITEM_ALT", "WEAPON_SPECIAL_THREE", "WEAPON_HOMING_NEW_TARGET", "SCOPED_DETONATE",
     ]);
@@ -322,7 +335,9 @@ fn apply_near(doc: &Doc) -> Applied {
     set(&mut r, "B: ping", "common", "B", "key:F30");
     set(&mut r, "B on foot: ping; held, second option", "foot", "B", "short:key:F30 hold:key:F29");
     r.split_words("Rest off Backspace", "Backspace", "F31", &["DYNAMIC_REST_SCENARIO"]);
-    set(&mut r, "L Ctrl twice, held: rest", "foot", "LCtrl", "double:key:F31");
+    // Not a double press: crouching is native, so the first one crouched before the rest.
+    r.split_words("Crouch by the length of the press", "LCtrl", "F26", &["DUCK"]);
+    set(&mut r, "L Ctrl: crouch; held, rest", "foot", "LCtrl", "short:key:F26 hold:key:F31");
     r.split_words("Roof and hook off the right arrow", "Right", "F32", &["VEH_ROOF", "VEH_GRAPPLING_HOOK", "VEH_TOGGLE_HOOK_ATTACH", "VEH_TRAIN_DECOUPLE"]);
     r.step("H in a vehicle: lights; held, roof", |d| {
         let mut words = effective_words(d, "vehicle", "H").unwrap_or_else(|| vec!["key:H".into()]);
@@ -446,15 +461,36 @@ mod tests {
             assert!(by, "{}", n.key);
         }
         let words = |s: &str, k: &str| effective_words(&a.doc, s, k).unwrap_or_default().join(" ");
-        assert_eq!((words("foot", "LAlt").as_str(), words("car", "LAlt").as_str()), ("key:F25 hold:key:F26", "key:F25 hold:key:F26"));
-        assert_eq!(words("foot", "LCtrl"), "double:key:F31");
+        assert_eq!((words("foot", "LAlt").as_str(), words("car", "LAlt").as_str()), ("key:F25", "key:F25 layer:switch"));
+        assert!(m.native.iter().any(|n| n.key == "Q" && n.words.iter().any(|w| w == "SWITCH_CHARACTER")), "the menu's confirm is a key of its own");
+        assert_eq!(words("foot", "LCtrl"), "short:key:F26 hold:key:F31");
+        assert_eq!((words("foot", "V").as_str(), words("foot", "X").as_str()), ("key:F20", "tap:key:Tab"));
         assert_eq!((words("motorbike", "LShift").as_str(), words("heli", "LShift").as_str()), ("pad:LS_UP", ""), "only what leaned leans");
         let pads = |t: &str| t.matches("pad:").count();
         assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));
         assert_eq!(apply("near", &a.doc, &a.doc).unwrap().doc.text(), a.doc.text(), "a second time changes nothing");
         // With the sprint preset on top they don't take each other's spare key.
         let both = apply("hold_sprint", &a.doc, &a.doc).unwrap();
-        assert_eq!(effective_words(&both.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F24"]);
+        assert_eq!(effective_words(&both.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F28"]);
+    }
+
+    #[test]
+    fn near_preset_over_its_earlier_version() {
+        let mut d = applied("near").doc;
+        for (from, to, w) in [("Q", "F26", "SWITCH_CHARACTER"), ("Down", "F28", "DROP_WEAPON"), ("F26", "LCtrl", "DUCK")] {
+            d = move_words_only(&d, from, to, &[w.into()]).unwrap().0;
+        }
+        for (sec, key, words) in [("common", "LAlt", "key:F25 hold:key:F26"), ("foot", "V", "short:key:F20 hold:key:F27"), ("foot", "X", "short:key:Tab hold:key:F28"), ("foot", "LCtrl", "double:key:F31")] {
+            d = set_bind(&d, sec, key, words).unwrap().0;
+        }
+        let (again, new) = (apply("near", &d, &d).unwrap().doc, applied("near").doc);
+        let on = |d: &Doc, w: &str| Model::build(d).native.iter().find(|n| n.words.iter().any(|x| x == w)).map(|n| n.key.clone());
+        for w in ["SWITCH_CHARACTER", "DROP_WEAPON", "DUCK", "DIVE"] {
+            assert_eq!(on(&again, w), on(&new, w), "{w}");
+        }
+        for (sec, key) in [("common", "LAlt"), ("foot", "V"), ("foot", "X"), ("foot", "LCtrl")] {
+            assert_eq!(effective_words(&again, sec, key), effective_words(&new, sec, key), "{key}");
+        }
     }
 
     #[test]
@@ -467,7 +503,7 @@ mod tests {
         let a = apply("near", &d, &d).unwrap();
         assert_eq!(Model::build(&a.doc).option("pressure_key").unwrap_or(""), "", "off stays off");
         for sec in ["foot", "car"] {
-            assert_eq!(effective_words(&a.doc, sec, "LAlt").unwrap(), ["key:F25", "hold:key:F26"], "{sec}");
+            assert_eq!(effective_words(&a.doc, sec, "LAlt").unwrap()[0], "key:F25", "{sec}");
             assert!(effective_words(&a.doc, sec, "Mouse3").is_none(), "{sec}: the phone is native");
         }
         assert_eq!(effective_words(&a.doc, "bicycle", "LAlt").unwrap(), ["JUMP"], "another use is the player's");

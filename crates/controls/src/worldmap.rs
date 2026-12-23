@@ -134,6 +134,20 @@ pub fn sites() -> alloc::vec::Vec<CallSite> {
     ]
 }
 
+/// MAP_MENU_CANCEL and FRONTEND_CANCEL: "back" on the map, and on the pause menu's other tabs.
+const MAP_BACK: usize = 0x206;
+const TAB_BACK: usize = 0x18D;
+
+pub fn watches_action(id: usize) -> bool {
+    matches!(id, MAP_BACK | TAB_BACK)
+}
+
+/// Another tab of the pause menu is in front. The map keeps updating behind it, so [`open`] alone
+/// would keep the wheel and the mouse buttons from that tab.
+pub fn behind_a_tab(read: impl Fn(usize) -> bool) -> bool {
+    read(TAB_BACK) && !read(MAP_BACK)
+}
+
 /// Whether the map was open and drawn within the last `within_ms`.
 pub fn open(now_ms: u64, within_ms: u64) -> bool {
     let seen = SEEN_MS.load(Ordering::Relaxed);
@@ -504,6 +518,15 @@ pub fn keyboard_pan_step(x: i32, y: i32, elapsed_ms: u64, dt_ms: u64, speed: f32
 #[cfg(test)]
 mod tests {
     use super::world_delta;
+
+    #[test]
+    fn another_tab_in_front_is_told_by_the_reads() {
+        use super::{behind_a_tab, MAP_BACK, TAB_BACK};
+        assert!(behind_a_tab(|id| id == TAB_BACK));
+        assert!(!behind_a_tab(|id| id == MAP_BACK), "the map");
+        assert!(!behind_a_tab(|_| true), "both: the map keeps the mouse");
+        assert!(!behind_a_tab(|_| false), "not told yet: as before");
+    }
 
     #[test]
     fn remapped_pan_consumes_only_its_own_keys() {

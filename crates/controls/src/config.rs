@@ -1509,6 +1509,31 @@ plane_sensitivity = 0
     }
 
     #[test]
+    fn the_drone_flies_as_the_fly() {
+        let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        let chain = c.with_layer(c.chain("heli", false), "drone");
+        let sends = |key: &str, action: &str, sign: f32| {
+            c.lookup(&chain, key_code(key).unwrap()).unwrap().iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == action && *v == sign))
+        };
+        assert!(sends("W", "VEH_FLY_PITCH_UD", -1.0) && sends("S", "VEH_FLY_PITCH_UD", 1.0));
+        assert!(sends("A", "VEH_FLY_ROLL_LR", -1.0) && sends("D", "VEH_FLY_ROLL_LR", 1.0));
+        assert!(sends("Space", "VEH_FLY_THROTTLE_UP", 1.0) && sends("LCtrl", "VEH_FLY_THROTTLE_DOWN", 1.0));
+        // A helicopter keeps its yaw on A / D.
+        let heli = c.lookup(&c.chain("heli", false), key_code("A").unwrap()).unwrap();
+        assert!(heli.iter().any(|t| matches!(&t.what, What::Action(n, ..) if n == "VEH_FLY_YAW_LEFT")));
+    }
+
+    #[test]
+    fn switching_character_in_a_car_leaves_the_radio() {
+        let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        let (right, q) = (key_code("Right").unwrap(), key_code("Q").unwrap());
+        let (chain, names) = c.with_held_layers(c.chain("car", false), &[], &[right]);
+        assert_eq!(names, ["switch"]);
+        assert!(c.lookup(&chain, q).is_none_or(|t| t.is_empty()));
+        assert!(c.lookup(&c.chain("car", false), q).is_some_and(|t| !t.is_empty()));
+    }
+
+    #[test]
     fn talk_leaves_a_mouse_button_held_before_it() {
         let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
         let key = |n: &str| key_code(n).unwrap();
@@ -1635,7 +1660,8 @@ plane_sensitivity = 0
         for state in ["heli", "plane"] {
             let chain = c.chain(state, false);
             for k in ["Up", "Down", "Left", "Right"] {
-                assert!(c.lookup(&chain, key_code(k).unwrap()).is_none(), "{state}: {k} doesn't fly");
+                let only_a_layer = c.lookup(&chain, key_code(k).unwrap()).unwrap_or_default().iter().all(|t| matches!(t.what, What::Layer(_)));
+                assert!(only_a_layer, "{state}: {k} doesn't fly");
             }
             assert!(c.lookup(&chain, key_code("Num8").unwrap()).is_some(), "{state}: Num8 pitches");
         }
