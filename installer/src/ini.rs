@@ -6,6 +6,8 @@
 //! with that default:
 //! - a key whose lines the user didn't touch takes the new default's lines;
 //! - a key the user changed, added or emptied keeps the user's lines exactly;
+//! - an action the new default moved to a key the user changed would be on no key at all: it stays on
+//!   its old one ([native]);
 //! - sections the user added stay; a section the new default dropped stays only if the user changed it.
 //!
 //! The result is the new default's text (its comments and order) with those keys put back.
@@ -184,11 +186,46 @@ pub fn merge(user_text: &str, base_text: &str, new_text: &str) -> (String, Vec<(
         out.extend(sec.lines.iter().cloned());
         kept.push((sec.name.clone(), vec!["(whole section)".to_string()]));
     }
+    if let (Some(u), Some(b), Some(n)) = (find(&user, "native"), find(&base, "native"), find(&new, "native")) {
+        keep_moved(&mut out, u, b, n);
+    }
     let mut text = out.join("\n");
     if new_text.ends_with('\n') && !text.ends_with('\n') {
         text.push('\n');
     }
     (text, kept)
+}
+
+/// Puts the [native] actions back on their old key in `out` (the merged lines) that the new default
+/// moved to a key the user changed.
+fn keep_moved(out: &mut Vec<String>, user: &Section, base: &Section, new: &Section) {
+    let has = |s: &Section, action: &str| s.entries().iter().find(|(_, v)| v.split(' ').any(|w| w == action)).map(|(k, _)| k.clone());
+    let bound: BTreeSet<String> = out
+        .iter()
+        .filter_map(|l| entry(l))
+        .flat_map(|(_, v)| v.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').map(String::from).collect::<Vec<_>>())
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut moved: Vec<((String, String), Vec<String>)> = Vec::new();
+    for (key, value) in base.entries() {
+        for w in value.split(' ').filter(|w| !w.is_empty() && !bound.contains(*w)) {
+            let Some(to) = has(new, w).filter(|_| has(user, w).is_some()) else { continue };
+            if !seen.insert(w.to_string()) {
+                continue;
+            }
+            let at = (key.clone(), to);
+            match moved.iter_mut().find(|(k, _)| *k == at) {
+                Some((_, actions)) => actions.push(w.into()),
+                None => moved.push((at, vec![w.into()])),
+            }
+        }
+    }
+    for ((key, to), actions) in moved {
+        let Some(start) = out.iter().position(|l| header_name(l).as_deref() == Some("native")).map(|i| i + 1) else { return };
+        let end = (start..out.len()).find(|&i| header_name(&out[i]).is_some()).unwrap_or(out.len());
+        let at = (start..end).rev().find(|&i| entry(&out[i]).is_some_and(|(k, _)| k == key)).map_or(start, |i| i + 1);
+        out.insert(at, format!("{key} = {}   # stays here: {to}, its new key, is one you changed", actions.join(" ")));
+    }
 }
 
 /// What an upgrade comes to.
@@ -269,6 +306,23 @@ mod tests {
         assert_ne!(lines.len(), first().split_inclusive('\n').count());
         let Outcome::Upgraded { text, .. } = run(&lines.concat()) else { panic!("not upgraded") };
         assert!(!bindings(&text, "foot").iter().any(|(k, _)| k == "Mouse3"));
+    }
+
+    #[test]
+    fn an_action_moved_to_a_key_of_the_users_stays_where_it_was() {
+        // 0.8.0 moved TAG_TARGET from Right to T, and INTERACT_LOCKON_VEH from E to Y.
+        let old = payload::PREVIOUS_INIS.iter().rev().find(|d| d.1.contains("SHOW_SWITCH_CHARACTER TAG_TARGET")).unwrap().1;
+        let mine = old.replacen("\nT = DETONATE", "\nT = JUMP", 1);
+        assert_ne!(mine, old);
+        let Outcome::Upgraded { text, .. } = run(&mine) else { panic!("not upgraded") };
+        let native = bindings(&text, "native");
+        assert!(native.contains(&("Right".into(), "TAG_TARGET".into())) && native.contains(&("T".into(), "JUMP".into())));
+        // Y isn't theirs: that one moves. And a second upgrade changes nothing.
+        assert!(native.contains(&("Y".into(), "INTERACT_LOCKON_VEH".into())));
+        assert_eq!(run(&text), Outcome::Current);
+        // An action they had taken off stays off.
+        let Outcome::Upgraded { text, .. } = run(&mine.replacen(" TAG_TARGET", "", 1)) else { panic!("not upgraded") };
+        assert!(!bindings(&text, "native").iter().any(|(_, v)| v.contains("TAG_TARGET")));
     }
 
     #[test]

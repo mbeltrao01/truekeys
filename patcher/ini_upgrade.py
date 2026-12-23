@@ -15,6 +15,8 @@ section's binding lines ("Key = ..."; [options] lines too) are compared with tha
   removed ones go);
 - a key the user changed, added or emptied keeps the user's lines exactly, in place of the new
   default's;
+- an action the new default moved to a key the user changed would be on no key at all: it stays on
+  its old one ([native]);
 - sections the user added are kept; a section the new default dropped is kept only if the user
   changed it.
 
@@ -130,10 +132,38 @@ def merge(user_text, base_text, new_text):
         out.append(sec.header)
         out.extend(sec.lines)
         kept.append((sec.name, ['(whole section)']))
+    out = keep_moved(out, su.get('native'), sb.get('native'), by_name(new).get('native'))
     text = '\n'.join(out)
     if new_text.endswith('\n') and not text.endswith('\n'):
         text += '\n'
     return text, kept
+
+
+def words(line):
+    e = entry(line)
+    return set(re.split(r'[^A-Za-z0-9_]+', e[1])) if e else set()
+
+
+def keep_moved(out, user, base, new):
+    """`out` (the merged lines) with the [native] actions back on their old key that the new default
+    moved to a key the user changed."""
+    if user is None or base is None or new is None:
+        return out
+    bound = set().union(*map(words, out))
+    new_key = {w: k for k, v in reversed(new.entries()) for w in v.split()}
+    had = {w for _, v in user.entries() for w in v.split()}
+    moved, seen = {}, set()
+    for key, value in base.entries():
+        for w in value.split():
+            if w in had and w in new_key and w not in bound and w not in seen:
+                seen.add(w)
+                moved.setdefault((key, new_key[w]), []).append(w)
+    for (key, to), actions in moved.items():
+        start = next(i for i, line in enumerate(out) if (m := HEADER.match(line)) and m.group(1).strip().lower() == 'native') + 1
+        end = next((i for i in range(start, len(out)) if HEADER.match(out[i])), len(out))
+        at = [i for i in range(start, end) if (entry(out[i]) or (None,))[0] == key]
+        out.insert(at[-1] + 1 if at else start, f"{key} = {' '.join(actions)}   # stays here: {to}, its new key, is one you changed")
+    return out
 
 
 def user_lines(section, key):

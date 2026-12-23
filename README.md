@@ -44,6 +44,7 @@ Worked out from the open issues upstream. None of it has been tried in the game 
 | Victory: its own keyboard mode goes off in every installed version, with `vodka = on` | [148](https://github.com/FiveNine/truekeys/issues/148), [190](https://github.com/FiveNine/truekeys/issues/190) |
 | A cover prompt in a vehicle shows the key that answers it | [59](https://github.com/FiveNine/truekeys/issues/59), [64](https://github.com/FiveNine/truekeys/issues/64) |
 | Dragging the map over a remote desktop | [171](https://github.com/FiveNine/truekeys/issues/171) (part) |
+| Updating: an action whose new key is one you changed stays on its old key, instead of on none | this fork |
 | "Access is denied" on installing says what to try | [251](https://github.com/FiveNine/truekeys/issues/251) |
 
 ### 0.7.0

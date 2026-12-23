@@ -52,6 +52,19 @@ class Upgrade(unittest.TestCase):
         _, text, _ = self.run_upgrade(''.join(lines))
         self.assertNotIn('Mouse3', [k for k, _ in bindings(text, 'foot')])
 
+    def test_an_action_moved_to_a_key_of_the_users_stays_where_it_was(self):
+        old = [t for _, t in up.load_defaults(PREVIOUS, NEW) if 'SHOW_SWITCH_CHARACTER TAG_TARGET' in t][-1]
+        mine = old.replace('\nT = DETONATE', '\nT = JUMP', 1)
+        self.assertNotEqual(mine, old)
+        _, text, _ = self.run_upgrade(mine)
+        native = up.by_name(up.parse(text))['native'].entries()
+        for want in [('Right', 'TAG_TARGET'), ('T', 'JUMP'), ('Y', 'INTERACT_LOCKON_VEH')]:
+            self.assertIn(want, native)
+        _, again, _ = self.run_upgrade(text)
+        self.assertEqual(again, text)
+        _, text, _ = self.run_upgrade(mine.replace(' TAG_TARGET', '', 1))
+        self.assertFalse(any('TAG_TARGET' in v for _, v in up.by_name(up.parse(text))['native'].entries()))
+
     def test_current_file_is_left_alone(self):
         result, text, _ = self.run_upgrade(NEW)
         self.assertEqual(result, 'current')
