@@ -1328,6 +1328,8 @@ mod tests {
         assert_eq!(evdev_to_vk(999), None);
     }
 
+    /// `is_display` asks the Linux kernel: a system call that ends the process on Windows.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_display_is_known_by_its_own_fields() {
         #[repr(C)]
