@@ -90,13 +90,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Package
+        run: |
+          mkdir -p target/standin/x86_64-pc-windows-msvc/release installer/target/{x86_64-pc-windows-msvc,x86_64-unknown-linux-gnu}/release
+          cp "$(find artifacts/payload -name truekeys_runtime.dll)" target/standin/x86_64-pc-windows-msvc/release/
+          cp artifacts/installer-windows/truekeys.exe installer/target/x86_64-pc-windows-msvc/release/
+          cp artifacts/installer-linux/truekeys installer/target/x86_64-unknown-linux-gnu/release/
+          touch installer/target/x86_64-pc-windows-msvc/release/truekeys.exe
+          python3 tools/package_release.py | tee notes.md
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            artifacts/installer-windows/truekeys.exe
-            artifacts/installer-linux/truekeys
+          files: out/release/*
+          body_path: notes.md
           generate_release_notes: true
