@@ -509,6 +509,7 @@ mod game {
         drone_stick: crate::cable::Stick,
         drone_stick_y: crate::cable::Stick,
         drone_ms: u64,
+        drone_watch_ms: u64,
         /// When the pressure actions' states were last looked up.
         pressure_states_ms: u64,
         /// The meter on the game's own UI (ui.rs).
@@ -2219,12 +2220,17 @@ mod game {
         let seen = hooks::DRONE_FRAME.load(Ordering::Relaxed);
         let drone_watch = seen != 0 && state == "heli" && hooks::learn::frame().wrapping_sub(seen) <= 20;
         hooks::learn::set_tracking(hooks::learn::DRONE_READS, drone_watch);
-        let drone = drone_watch && crate::drone::yawing(hooks::learn::read_recently);
+        if !drone_watch {
+            k.drone_watch_ms = 0;
+        } else if k.drone_watch_ms == 0 {
+            k.drone_watch_ms = now;
+        }
+        let drone = drone_watch && now.saturating_sub(k.drone_watch_ms) >= crate::drone::WATCH_MS && crate::drone::yawing(hooks::learn::read_recently);
         if drone != k.drone {
             k.drone = drone;
             k.drone_stick = Default::default();
             k.drone_stick_y = Default::default();
-            k.log.line(if drone { "HELI yaw: the mouse sideways = LOOK_LR (rotate)" } else { "HELI yaw no longer guided" });
+            k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
         }
         let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
         // The pool table's modes (pool.rs), looked for while the game reads the cue's aim.
@@ -4237,6 +4243,7 @@ mod game {
                 drone_stick: Default::default(),
                 drone_stick_y: Default::default(),
                 drone_ms: 0,
+                drone_watch_ms: 0,
                 pressure_states_ms: 0,
                 meter_ui: crate::ui::Meter::default(),
                 reads_seen: Vec::new(),
