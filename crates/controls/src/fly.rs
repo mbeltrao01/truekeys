@@ -54,20 +54,39 @@ pub fn muted(state: usize) -> bool {
 }
 
 /// Since when the flight actions, and the fly, have been seen without a break.
+///
+/// Coming out of a menu the game reads every action for a moment (seen in a player's log: 0.8 s,
+/// the pool table's too), so nothing counts for [`SETTLE_MS`] after that, unless the player was the
+/// fly just before the menu.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Watch {
+    foot: Option<u64>,
     flying: Option<u64>,
     turned: Option<u64>,
+    /// [fly] has been in front for `SETTLE_MS`: a menu in between doesn't start over.
+    known: bool,
 }
 
+/// How long after getting on foot (from a menu, a vehicle) the reads don't count.
+pub const SETTLE_MS: u64 = 2000;
+
 impl Watch {
-    /// One frame on foot: ([fly] in front, the mouse turns it).
-    pub fn step(&mut self, now: u64, on_foot: bool, read: impl Fn(usize) -> bool) -> (bool, bool) {
-        let since = |was: Option<u64>, is: bool| (on_foot && is).then(|| was.unwrap_or(now));
-        self.flying = since(self.flying, flying(&read));
-        self.turned = since(self.turned, turned(&read));
-        let steady = |at: Option<u64>| at.is_some_and(|t| now.saturating_sub(t) >= STEADY_MS);
-        (steady(self.flying), steady(self.turned))
+    /// One frame: ([fly] in front, the mouse turns it). `other` says the reads of another activity,
+    /// which the fly can't be in, are there too.
+    pub fn step(&mut self, now: u64, on_foot: bool, other: bool, read: impl Fn(usize) -> bool) -> (bool, bool) {
+        let since = |was: Option<u64>, is: bool| is.then(|| was.unwrap_or(now));
+        self.foot = since(self.foot, on_foot);
+        let settled = self.foot.is_some_and(|t| now.saturating_sub(t) >= SETTLE_MS);
+        let counts = on_foot && !other && (settled || self.known);
+        self.flying = since(self.flying, counts && flying(&read));
+        self.turned = since(self.turned, counts && turned(&read));
+        let for_ms = |at: Option<u64>, ms| at.is_some_and(|t| now.saturating_sub(t) >= ms);
+        if for_ms(self.flying, SETTLE_MS) {
+            self.known = true;
+        } else if settled && self.flying.is_none() {
+            self.known = false;
+        }
+        (for_ms(self.flying, STEADY_MS), for_ms(self.turned, STEADY_MS))
     }
 }
 
@@ -85,19 +104,50 @@ mod tests {
         }
     }
 
+    const FLY: fn(usize) -> bool = |id| id == FLIGHT[0];
+
+    /// Frames of 10 ms from `from` to `to`: what the last one says.
+    fn run(w: &mut Watch, from: u64, to: u64, foot: bool, other: bool, read: fn(usize) -> bool) -> (bool, bool) {
+        (from..=to).step_by(10).map(|now| w.step(now, foot, other, read)).last().unwrap()
+    }
+
     #[test]
     fn told_by_steady_reads() {
-        let fly = |id| id == FLIGHT[0];
         let both = |id| id == FLIGHT[0] || id == PERSON[0];
         let mut w = Watch::default();
-        assert_eq!(w.step(1000, true, fly), (false, false));
-        assert_eq!(w.step(1499, true, fly), (false, false));
-        assert_eq!(w.step(1500, true, fly), (true, true));
+        run(&mut w, 0, 5000, true, false, |_| false);
+        assert_eq!(run(&mut w, 5010, 5500, true, false, FLY), (false, false));
+        assert_eq!(w.step(5510, true, false, FLY), (true, true));
         // Someone who can jump isn't the fly: the camera stays theirs.
-        assert_eq!(w.step(1510, true, both), (true, false));
-        assert_eq!(w.step(1520, true, |_| false), (false, false));
-        assert_eq!(w.step(1530, true, fly), (false, false), "from the start again");
-        assert_eq!(w.step(9000, false, fly), (false, false), "in a helicopter these are its own");
+        assert_eq!(w.step(5520, true, false, both), (true, false));
+        assert_eq!(w.step(5530, true, false, |_| false), (false, false));
+        assert_eq!(w.step(5540, true, false, FLY), (false, false), "from the start again");
+        assert_eq!(w.step(9000, false, false, FLY), (false, false), "in a helicopter these are its own");
+    }
+
+    #[test]
+    fn a_menu_closing_isnt_the_fly() {
+        // The log: on foot at 41087, every action read until 41894.
+        let mut w = Watch::default();
+        run(&mut w, 40000, 41080, false, false, |_| true);
+        for now in (41087..41894).step_by(10) {
+            assert_eq!(w.step(now, true, false, |_| true), (false, false), "{now}");
+        }
+        assert_eq!(run(&mut w, 41900, 50000, true, false, |_| false), (false, false));
+        // The pool table's reads at the same time say so at any moment.
+        assert_eq!(run(&mut w, 50010, 53000, true, true, |_| true), (false, false));
+    }
+
+    #[test]
+    fn a_menu_during_the_flight() {
+        let mut w = Watch::default();
+        assert_eq!(run(&mut w, 0, 6000, true, false, FLY), (true, true));
+        assert_eq!(run(&mut w, 6010, 9000, false, false, |_| false), (false, false));
+        assert_eq!(run(&mut w, 9010, 9510, true, false, FLY), (true, true), "back at once");
+        // Not the fly any more: the next menu starts over.
+        run(&mut w, 9520, 12000, true, false, |_| false);
+        run(&mut w, 12010, 12500, false, false, |_| false);
+        assert_eq!(run(&mut w, 12510, 13500, true, false, FLY), (false, false));
     }
 
     #[test]

@@ -24,6 +24,11 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.9.1
+
+- The fly's keys no longer come on for a moment after a menu closes, when the game reads every
+  action once (seen in a player's log).
+
 ### 0.9.0
 
 None of it has been tried in the game yet.

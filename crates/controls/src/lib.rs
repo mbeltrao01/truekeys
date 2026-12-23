@@ -2253,24 +2253,6 @@ mod game {
             k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
         }
         let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
-        // The mission that turns the player into a fly (fly.rs).
-        let fly_foot = state == "foot" && k.cfg.has_section("fly");
-        hooks::learn::set_tracking(hooks::learn::FLY_READS, fly_foot);
-        let (fly, fly_look) = k.fly_watch.step(now, fly_foot, hooks::learn::read_recently);
-        if (fly, fly_look) != (k.fly, k.fly_look) {
-            (k.fly, k.fly_look) = (fly, fly_look);
-            k.log.line(&alloc::format!(
-                "FLY {}{}",
-                if fly { "the game reads the flight actions on foot: [fly] in front" } else { "over" },
-                if fly_look { ", the mouse turns it" } else { "" }
-            ));
-        }
-        crate::fly::mute(if fly {
-            // SAFETY: as for play_state; reads only.
-            crate::fly::HEIGHT.map(|id| unsafe { hooks::action_state(base, id) }.unwrap_or(0))
-        } else {
-            [0; 2]
-        });
         // The pool table's modes (pool.rs), looked for while the game reads the cue's aim.
         // SAFETY: as for play_state; reads only.
         hooks::POOL_STATE.store(unsafe { hooks::action_state(base, crate::pool::AIM_LR) }.unwrap_or(0), Ordering::Relaxed);
@@ -2296,6 +2278,24 @@ mod game {
             k.pool_stick = Default::default();
             k.log.line(if pool_cue { "POOL adjusting the cue: the mouse moves the point it hits ([pool_cue])" } else { "POOL no longer adjusting the cue" });
         }
+        // The mission that turns the player into a fly (fly.rs).
+        let fly_foot = state == "foot" && k.cfg.has_section("fly");
+        hooks::learn::set_tracking(hooks::learn::FLY_READS, fly_foot);
+        let (fly, fly_look) = k.fly_watch.step(now, fly_foot, pool_ball || pool_cue, hooks::learn::read_recently);
+        if (fly, fly_look) != (k.fly, k.fly_look) {
+            (k.fly, k.fly_look) = (fly, fly_look);
+            k.log.line(&alloc::format!(
+                "FLY {}{}",
+                if fly { "the game reads the flight actions on foot: [fly] in front" } else { "over" },
+                if fly_look { ", the mouse turns it" } else { "" }
+            ));
+        }
+        crate::fly::mute(if fly {
+            // SAFETY: as for play_state; reads only.
+            crate::fly::HEIGHT.map(|id| unsafe { hooks::action_state(base, id) }.unwrap_or(0))
+        } else {
+            [0; 2]
+        });
         // A firearm in the right hand (weapons.rs): read every tick on foot, so holstering and the
         // game's own equips count. An item not among the carried weapons yet reads them again.
         let mut gun = false;
