@@ -756,8 +756,34 @@ a changed version, it has to stay under the GPL, with its source available.
 
 ## Credits
 
-truekeys was created by [FiveNine](https://github.com/FiveNine), with MaximusStalsky, Night6767,
-r32601366, Mikurosama, LightEastDS and
-[everyone who contributed](https://github.com/FiveNine/truekeys/graphs/contributors). Their commits
-are in this repository's history under their own names, and so are those of the pull requests listed
-[above](#whats-different-in-this-fork). The license is unchanged: [GNU GPL v3.0](LICENSE).
+**truekeys was created by [FiveNine](https://github.com/FiveNine)**, who
+wrote most of what is here. This fork only continues that work; the original project is [FiveNine/truekeys](https://github.com/FiveNine/truekeys).
+
+**Contributors to the original project**: [MaximusStalsky](https://github.com/MaximusStalsky), [Night6767](https://github.com/Night6767), [r32601366](https://github.com/r32601366), [Mikurosama](https://github.com/Mikurosama), [LightEastDS](https://github.com/LightEastDS), [nastyoof](https://github.com/nastyoof), [rafafunt](https://github.com/rafafunt), [theoutlawvv](https://github.com/theoutlawvv), [drdredd007](https://github.com/drdredd007), [cxy0072019-sketch](https://github.com/cxy0072019-sketch), [FIocker](https://github.com/FIocker) and
+[everyone else there](https://github.com/FiveNine/truekeys/graphs/contributors).
+
+**Pull requests brought into this fork**, by:
+
+- [BJ-Hawk](https://github.com/BJ-Hawk): throwing or dropping an item no longer kicks the bin ([#214](https://github.com/FiveNine/truekeys/pull/214))
+- [bencrow7-cpu](https://github.com/bencrow7-cpu): knives and melee weapons ([#204](https://github.com/FiveNine/truekeys/pull/204))
+- [cxy0072019-sketch](https://github.com/cxy0072019-sketch): Chapter 5's grate cutter ([#143](https://github.com/FiveNine/truekeys/pull/143))
+- [DaSonOfPoseidon](https://github.com/DaSonOfPoseidon): planes: rolling, and the stick on the mouse ([#169](https://github.com/FiveNine/truekeys/pull/169))
+- [gw1337x](https://github.com/gw1337x): PengVIn: the Wayland keyboard and pointer ([#202](https://github.com/FiveNine/truekeys/pull/202))
+- [hugocosta7400-ops](https://github.com/hugocosta7400-ops): the Portuguese translation this one started from ([#234](https://github.com/FiveNine/truekeys/pull/234))
+- [kamotora](https://github.com/kamotora): Company Cars: G confirms ([#231](https://github.com/FiveNine/truekeys/pull/231))
+- [lucius-core](https://github.com/lucius-core): PengVIn: its newer settings ([#235](https://github.com/FiveNine/truekeys/pull/235))
+- [m0rphMZ](https://github.com/m0rphMZ): keypad direction keys ([#175](https://github.com/FiveNine/truekeys/pull/175))
+- [ncla](https://github.com/ncla): the map keeps a picked place's card open ([#196](https://github.com/FiveNine/truekeys/pull/196))
+- [Vausito](https://github.com/Vausito): `overlay_key` ([#240](https://github.com/FiveNine/truekeys/pull/240))
+- [voznyiarsen](https://github.com/voznyiarsen): Cartel Heist's cable on the mouse ([#182](https://github.com/FiveNine/truekeys/pull/182)); the mission drone on the mouse ([#218](https://github.com/FiveNine/truekeys/pull/218))
+
+**The bindings editor** is ported from ClearW0lf's truekeys editor, and the button pictures and
+keycaps are based on [Kenney](https://www.kenney.nl)'s "Input Prompts". See
+[THIRD-PARTY.md](THIRD-PARTY.md) for these and the fonts.
+
+**Players whose reports upstream led to changes here**: [Alecanuto](https://github.com/Alecanuto) (#174), [aleksey-shorikov](https://github.com/aleksey-shorikov) (#154), [andre-proc](https://github.com/andre-proc) (#59, #105), [CharlieR65](https://github.com/CharlieR65) (#168), [Dmgwolf](https://github.com/Dmgwolf) (#248), [DOLPHIN-N1](https://github.com/DOLPHIN-N1) (#194), [gunnakill](https://github.com/gunnakill) (#251), [hbrar0066](https://github.com/hbrar0066) (#211), [hitmark45](https://github.com/hitmark45) (#245), [ISPB1](https://github.com/ISPB1) (#148), [kokhao1-sketch](https://github.com/kokhao1-sketch) (#172), [LoneStarWest-sudo](https://github.com/LoneStarWest-sudo) (#215), [May2Beez](https://github.com/May2Beez) (#97), [mazui-kaz](https://github.com/mazui-kaz) (#190), [PastilKhersi](https://github.com/PastilKhersi) (#253), [PhantomGamers](https://github.com/PhantomGamers) (#92), [Plan-Bi](https://github.com/Plan-Bi) (#171), [PNove0220](https://github.com/PNove0220) (#178), [r32601366](https://github.com/r32601366) (#64), [Roy04431](https://github.com/Roy04431) (#128, #149, #209), [savinienleunis](https://github.com/savinienleunis) (#207), [SEM31337](https://github.com/SEM31337) (#166), [SKAraboss](https://github.com/SKAraboss) (#177), [srcbda](https://github.com/srcbda) (#93), [tachyonFlux](https://github.com/tachyonFlux) (#150), [theendlesswatch](https://github.com/theendlesswatch) (#116), [thefirik-commits](https://github.com/thefirik-commits) (#173), [wHxBoss](https://github.com/wHxBoss) (#233), [Womcataclysm](https://github.com/Womcataclysm) (#197, #198), [xkiragod-glitch](https://github.com/xkiragod-glitch) (#137), [yangchenD2xi](https://github.com/yangchenD2xi) (#186), [zappthed](https://github.com/zappthed) (#151).
+
+**This fork** is kept by [mbeltrao01](https://github.com/mbeltrao01), who also tests it in the game.
+
+The commits of the original project and of the pull requests merged here are in this repository's
+history under their authors' own names. The license is unchanged: [GNU GPL v3.0](LICENSE).
