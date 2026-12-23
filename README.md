@@ -32,8 +32,13 @@ On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cov
 
 ### 0.10.6
 
-- The mouse moves the view while a character is being studied (right mouse + C), as the right stick does. The
-  mouse goes there by itself; before, only `right_stick_key` (U) did it. Confirmed in the game.
+- The mouse moves the view while a character is being studied (right mouse + C), as the right stick does.
+  Confirmed in the game. With `camera = native` it now turns by the mouse's own movement, as when aiming,
+  not at a stick's speed. Confirmed in the game.
+- The mouse wheel zooms the phone's camera instead of switching weapons. It presses what it has in `[menu]`
+  (the up / down arrows). Confirmed in the game.
+- The light of the phone's camera is on `L`, not `Tab`, which drew a weapon there as well. A new
+  `[phone_camera]` section has the keys. Not tried in game.
 
 ### 0.10.5
 

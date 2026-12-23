@@ -51,6 +51,7 @@ pub static STATES: &[State] = &[
     st("pool_cue", "Pool: aiming the cue", "On foot", &["pool_cue", "foot"], &["foot"], Some("At the pool table while adjusting the cue: the mouse moves the point it hits."), false),
     st("pool_ball", "Pool: placing the ball", "On foot", &["pool_ball", "foot"], &["foot"], Some("At the pool table while placing the cue ball: W A S D move it."), false),
     st("fly", "As a fly", "On foot", &["fly", "foot"], &["foot"], Some("In the mission that turns you into a fly: the mouse turns it, these keys are its speed and height."), false),
+    st("phone_camera", "Phone camera", "On foot", &["phone_camera", "foot"], &["foot"], Some("While the phone's camera is open. The wheel zooms, with what it has in Menus."), false),
     st("car", "Car", "Vehicles", &["car"], &["vehicle"], None, false),
     st("motorbike", "Motorbike", "Vehicles", &["motorbike"], &["vehicle"], None, false),
     st("bicycle", "Bicycle", "Vehicles", &["bicycle"], &["vehicle", "bicycle"], None, false),
@@ -628,6 +629,9 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
     }
     // aliases: what the keys they press do
     let targets: Vec<String> = words.iter().filter_map(|w| alias_target(w)).collect();
+    if state.is_some_and(|s| s.id == "phone_camera") && targets.iter().any(|t| t == "F13") {
+        return (tr("Light on / off").into(), Category::Other);
+    }
     if first.starts_with("key:") && !targets.is_empty() {
         let classes: &[&str] = state.map_or(&["foot", "vehicle", "menu", "wheel"], |s| s.classes);
         let mut labels: Vec<String> = Vec::new();

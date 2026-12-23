@@ -455,6 +455,8 @@ pub mod learn {
     pub const MAP_READS: u32 = 8192;
     /// On foot: whether a character is being studied (rstick.rs).
     pub const STUDY_READS: u32 = 16384;
+    /// phone_camera.rs.
+    pub const PHONE_CAMERA_READS: u32 = 32768;
 
     pub fn set_tracking(mask: u32, enabled: bool) {
         let current = READ_TRACKING.load(Ordering::Relaxed) & mask != 0;
@@ -484,7 +486,7 @@ pub mod learn {
             let grate = tracking & GRATE_READS != 0 && crate::grate::watches(id);
             let arcade = tracking & ARCADE_READS != 0 && crate::arcade::watches_action(id);
             let phone = tracking & PHONE_READS != 0 && crate::phone_scroll::watches_action(id);
-            if grate || arcade || phone || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::fly::watches_action(id) || crate::photo::watches_action(id) || crate::rstick::watches_action(id) || crate::worldmap::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
+            if grate || arcade || phone || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::fly::watches_action(id) || crate::photo::watches_action(id) || crate::rstick::watches_action(id) || crate::phone_camera::watches_action(id) || crate::worldmap::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
                 READ[id].store(frame(), Ordering::Relaxed);
             }
         }

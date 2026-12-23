@@ -448,6 +448,10 @@ const ENGINE_TIME_MS: usize = 0x0ABB_EF40;
 pub static NATIVE_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Radians per count (f32 bits), sensitivities included; and y inverted.
 pub static NATIVE_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// A character is being studied: the look input is the stick's (rstick.rs keeps it pushed while the
+/// mouse moves; without it the view doesn't turn), and the mouse's turn takes the place of the
+/// stick's instead of being added to it.
+pub static NATIVE_ALONE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub static NATIVE_INVERT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Vertical turn speed relative to horizontal (f32 bits; `[mouse] vertical_sensitivity`).
 pub static NATIVE_Y_FACTOR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0x3F80_0000);
@@ -591,6 +595,9 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
         LOOK_DY.fetch_add(dy, Ordering::Relaxed);
         (dx, dy)
     };
+    if NATIVE_ALONE.load(Ordering::Relaxed) {
+        (block as *mut [f32; 2]).write_unaligned([0.0; 2]);
+    }
     if dx == 0 && dy == 0 {
         return r;
     }

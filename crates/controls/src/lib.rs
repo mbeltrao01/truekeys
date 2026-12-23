@@ -69,6 +69,7 @@ mod interaction;
 mod prompt_widgets;
 mod native_host;
 mod phone_call;
+mod phone_camera;
 #[cfg(not(test))]
 mod phone_hud;
 mod phone_navigation;
@@ -683,6 +684,8 @@ mod game {
         /// The phone shows and no call is on: the mouse is the phone's.
         phone_browsed: bool,
         phone_call: crate::phone_call::PhoneCall,
+        phone_camera: crate::phone_camera::PhoneCamera,
+        phone_camera_on: bool,
         phone_call_on: bool,
         /// Mouse buttons (left, right) still down from browsing the phone.
         phone_buttons: [bool; 2],
@@ -2307,6 +2310,11 @@ mod game {
             // SAFETY: as for play_state; reads only.
             muted.extend(crate::fly::HEIGHT.iter().chain(more).filter_map(|&id| unsafe { hooks::action_state(base, id) }));
         }
+        // The phone's camera (phone_camera.rs): what Tab does natively is let go.
+        if k.phone_camera_on && k.cfg.has_section("phone_camera") {
+            // SAFETY: as above.
+            muted.extend(crate::phone_camera::LET_GO.iter().filter_map(|&id| unsafe { hooks::action_state(base, id) }));
+        }
         crate::fly::mute(&muted);
         // A firearm in the right hand (weapons.rs): read every tick on foot, so holstering and the
         // game's own equips count. An item not among the carried weapons yet reads them again.
@@ -2473,8 +2481,15 @@ mod game {
         // phone_navigation_sensitivity.
         let phone_nav = phone_here && phone_sensitivity > 0.0;
         k.phone_browsed = phone_here;
+        // Its camera: the wheel zooms (phone_camera.rs).
+        let can_photo = focus.is_some() && matches!(state, "foot" | "passenger") && !on_map && !minigame && !arcade && !pad_mode;
+        hooks::learn::set_tracking(hooks::learn::PHONE_CAMERA_READS, can_photo);
+        let phone_camera = k.phone_camera.step(now, can_photo, hooks::learn::read_within);
+        if core::mem::replace(&mut k.phone_camera_on, phone_camera) != phone_camera {
+            k.log.line(if phone_camera { "PHONE camera open: the wheel zooms" } else { "PHONE camera closed" });
+        }
         // The wheel scrolls the page when the open app reads a right stick (phone_scroll.rs).
-        let phone_scrolls = if phone_here {
+        let phone_scrolls = if phone_here && !phone_camera {
             k.phone_scroll.step(now, hooks::learn::read_within)
         } else {
             k.phone_scroll = Default::default();
@@ -2659,19 +2674,21 @@ mod game {
                 }
             }
         }
-        // Studying a character (aim + C): the same by itself, until the aim is let go.
+        // Studying a character (aim + C): the look actions are pushed there too (rstick.rs), until the
+        // aim is let go.
         let can_study = state == "foot" && world && !phone_here && k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off;
         hooks::learn::set_tracking(hooks::learn::STUDY_READS, can_study);
         let study = k.study_watch.step(now, can_study, |id| hooks::learn::read_within(id, 3));
         if core::mem::replace(&mut k.study, study) != study {
-            k.log.line(if study { "STUDY a character is being studied: the mouse is the right stick" } else { "STUDY over" });
+            k.log.line(if study { "STUDY a character is being studied: the mouse turns the view" } else { "STUDY over" });
         }
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
         let car_shop = state == "car" && (shop_tabs || shop_accept);
         let binding_state = if car_shop || photo { "foot" } else { state };
         let mut chain = k.cfg.chain(binding_state, aim);
         // A key holding the weapon wheel (Tab = pad:LB): the [wheel] section first, no aim layer.
-        let wheel_key = held.iter().any(|&c| {
+        let camera_keys = phone_camera && !phone_here && k.cfg.has_section("phone_camera");
+        let wheel_key = !camera_keys && held.iter().any(|&c| {
             k.cfg.lookup(&chain, c).is_some_and(Config::holds_wheel)
                 || k.cfg.keybind.iter().any(|(n, kc)| *kc == c && n == "OPEN_WHEEL_MENU")
         });
@@ -2704,7 +2721,7 @@ mod game {
             layers.insert(0, String::from("melee"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
-        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly"), (drone_keys, "drone")] {
+        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly"), (drone_keys, "drone"), (camera_keys, "phone_camera")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
                 layers.push(String::from(n));
             }
@@ -2727,6 +2744,14 @@ mod game {
         }
         // Held keys' layers, looked up with the toggled ones in front (a layer's key can name
         // another layer, e.g. [radio] Mouse2 = layer:radio_tabs).
+        // The phone's camera has the wheel; nothing else hears it.
+        let camera_wheel: Vec<u16> = if phone_camera && !phone_here {
+            let codes = held.iter().copied().filter(|c| matches!(*c, config::WHEEL_UP | config::WHEEL_DOWN)).collect();
+            held.retain(|c| !matches!(*c, config::WHEEL_UP | config::WHEEL_DOWN));
+            codes
+        } else {
+            Vec::new()
+        };
         let layer_keys: Vec<u16> = held.iter().copied().filter(|&c| !(phone_here && phone_mouse(c)) && !k.talk_shut.contains(&c)).collect();
         let (with_held, held_layers) = k.cfg.with_held_layers(chain, &layers, &layer_keys);
         chain = with_held;
@@ -2830,6 +2855,9 @@ mod game {
                 }
             }
         }
+        for &code in &camera_wheel {
+            virt.extend(crate::phone_camera::wheel_keys(&k.cfg, code));
+        }
         // The wheel on a scope's zoom keys: one press for as long as it turns (scope.rs), not the
         // queued notches; none of those are left to switch weapons when the aim ends.
         let passenger = state == "passenger" && kind == 5 && focus.is_some()
@@ -2847,7 +2875,7 @@ mod game {
             }
         }
         let mut zooming = None;
-        if let ([Some(zoom_in), Some(zoom_out)], false) = (zoom_keys, phone_here) {
+        if let ([Some(zoom_in), Some(zoom_out)], false) = (zoom_keys, phone_here || phone_camera) {
             held.retain(|&code| !matches!(code, config::WHEEL_UP | config::WHEEL_DOWN));
             k.wheel_queue = 0;
             k.wheel_until = [0; 2];
@@ -3403,7 +3431,7 @@ mod game {
                 *values.entry(id).or_insert(0.0) += v;
             }
             k.cam_pending = None;
-        } else if (k.right_stick_on || k.study) && live && !wheel_now {
+        } else if (k.right_stick_on || (k.study && !native)) && live && !wheel_now {
             // Switched to the right stick (rstick.rs, below): the camera stays.
             camera::NATIVE_ON.store(false, Ordering::Release);
             let _ = camera::take();
@@ -3420,6 +3448,7 @@ mod game {
             }
             camera::NATIVE_SCALE.store((camera::RADIANS_PER_COUNT * mult).to_bits(), Ordering::Relaxed);
             camera::NATIVE_INVERT.store(m.invert_y, Ordering::Relaxed);
+            camera::NATIVE_ALONE.store(k.study, Ordering::Relaxed);
             camera::NATIVE_ON.store(true, Ordering::Release);
             if k.wheel_was_open {
                 hooks::set_right_stick(None);
@@ -3527,8 +3556,13 @@ mod game {
         }
         {
             let m = k.cfg.mouse;
-            let sens = m.right_stick_sensitivity * if aim { m.aim_sensitivity } else { 1.0 };
-            for (id, v) in k.right_stick.step(stick_feed, stick_counts, sens, m.vertical_sensitivity, stick_dt, m.invert_y) {
+            let turned = k.study && native && !k.right_stick_on;
+            let sens = if turned { crate::rstick::STUDY_SENSITIVITY } else { m.right_stick_sensitivity * if aim { m.aim_sensitivity } else { 1.0 } };
+            let mut fed = k.right_stick.step(stick_feed, stick_counts, sens, m.vertical_sensitivity, stick_dt, m.invert_y);
+            if turned {
+                crate::rstick::study_push(&mut fed);
+            }
+            for (id, v) in fed {
                 *values.entry(id).or_insert(0.0) += v;
             }
         }
@@ -4521,6 +4555,8 @@ mod game {
                 phone_on: false,
                 phone_browsed: false,
                 phone_call: Default::default(),
+                phone_camera: Default::default(),
+                phone_camera_on: false,
                 phone_call_on: false,
                 phone_buttons: [false; 2],
                 phone_scan_at: 0,

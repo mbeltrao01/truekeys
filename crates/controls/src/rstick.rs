@@ -85,8 +85,9 @@ pub fn watches_action(id: usize) -> bool {
     id == STUDYING
 }
 
-/// A character is being studied. The view then turns by the look actions, not by the look input the
-/// mouse goes into (its update runs, and nothing on the screen moves).
+/// A character is being studied. The view then only turns while the look actions are pushed: the
+/// mouse pushes them ([`study_push`]), and with `camera = native` how far it turns is the mouse's own
+/// movement (camera.rs NATIVE_ALONE).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Study {
     since: Option<u64>,
@@ -105,6 +106,23 @@ impl Study {
             self.since = None;
         }
         self.since.is_some_and(|t| self.seen.saturating_sub(t) >= STUDY_STEADY_MS)
+    }
+}
+
+/// The right stick's sensitivity while a character is studied and the mouse turns the view itself:
+/// the push only has to be there, whatever `right_stick_sensitivity`.
+pub const STUDY_SENSITIVITY: f32 = 3.0;
+/// The least push there: a slow hand turns the view too.
+const STUDY_PUSH: f32 = 0.5;
+
+/// Raises a slight push of the look actions to [`STUDY_PUSH`], its direction kept.
+pub fn study_push(values: &mut [(usize, f32)]) {
+    let look = |id: usize| LOOK_AXES[0].0 == id || LOOK_AXES[0].1 == id;
+    let most = values.iter().filter(|(id, _)| look(*id)).fold(0.0f32, |m, (_, v)| m.max(v.abs()));
+    if most > 0.0 && most < STUDY_PUSH {
+        for (_, v) in values {
+            *v *= STUDY_PUSH / most;
+        }
     }
 }
 
@@ -216,6 +234,19 @@ mod tests {
         let inv = settled(Feed::Whole, (0, -40), true);
         assert_eq!((get(&inv, 0x007), get(&inv, 0x189)), (Some(1.0), Some(-1.0)));
         assert!(settled(Feed::None, (40, 40), false).is_empty() && settled(Feed::Whole, (0, 0), false).is_empty());
+    }
+
+    #[test]
+    fn a_slow_hand_still_pushes_while_studying() {
+        let look = |v: &[(usize, f32)]| [0x006, 0x007].map(|id| v.iter().find(|(i, _)| *i == id).map_or(0.0, |(_, v)| *v));
+        let mut v = alloc::vec![(0x006, -0.2), (0x007, 0.1), (0x189, 0.1)];
+        study_push(&mut v);
+        let [x, y] = look(&v);
+        assert!((x + STUDY_PUSH).abs() < 1e-5 && (y - STUDY_PUSH / 2.0).abs() < 1e-5);
+        let mut v = alloc::vec![(0x006, 0.9), (0x007, -0.1)];
+        study_push(&mut v);
+        assert_eq!(look(&v), [0.9, -0.1], "a full push stays");
+        study_push(&mut []);
     }
 
     #[test]
