@@ -100,9 +100,9 @@ const TABLE: &[(&str, &str)] = &[
     ("Game", "Jogo"),
     ("Not chosen yet: see the Install tab.", "Ainda não escolhida: veja a aba Instalar."),
     ("Undo a save the game rejects", "Desfazer um salvamento que o jogo recusar"),
-    ("If truekeys finds problem lines in a new file, put the old one back.", "Se o truekeys achar linhas com problema no arquivo novo, volta o antigo."),
+    ("If truekeys finds problem lines in a new file, put the old one back.", "Volta o arquivo antigo se o novo tiver erros."),
     ("Language", "Idioma"),
-    ("The app's texts. The names of the game's actions stay in English.", "Os textos do programa. Os nomes das ações do jogo continuam em inglês."),
+    ("Game actions stay in English.", "Ações do jogo ficam em inglês."),
     ("Same as the system", "Igual ao sistema"),
     ("Backups", "Backups"),
     ("Taken before every save.", "Feitos antes de cada salvamento."),
@@ -209,6 +209,46 @@ const TABLE: &[(&str, &str)] = &[
     ("Camera and HUD", "Câmera e HUD"),
     ("Menus and UI", "Menus e interface"),
     ("Other", "Outros"),
+    ("On foot", "A pé"),
+    ("Vehicles", "Veículos"),
+    ("Menus", "Menus"),
+    ("Aiming", "Mirando"),
+    ("No gun in hand", "Sem arma de fogo"),
+    ("Weapon wheel", "Roda de armas"),
+    ("Parachute", "Paraquedas"),
+    ("Lockpicking", "Arrombamento"),
+    ("Pool: aiming the cue", "Sinuca: mirar o taco"),
+    ("Pool: placing the ball", "Sinuca: posicionar a bola"),
+    ("Car", "Carro"),
+    ("Motorbike", "Moto"),
+    ("Bicycle", "Bicicleta"),
+    ("Boat", "Barco"),
+    ("Helicopter", "Helicóptero"),
+    ("Plane", "Avião"),
+    ("Passenger", "Passageiro"),
+    ("Radio menu", "Menu do rádio"),
+    ("Radio rail", "Barra do rádio"),
+    ("Radio episodes", "Episódios do rádio"),
+    ("Talking", "Conversando"),
+    ("Map", "Mapa"),
+    ("The base layer for aiming and parachuting too.", "Base também para mirar e usar o paraquedas."),
+    ("While the aim key (right mouse) is held on foot. Keys not set here act as on foot.", "Com a tecla de mira (botão direito) segurada a pé. Teclas não definidas aqui agem como a pé."),
+    ("On foot while no firearm is in hand (unarmed, a melee weapon, a throwable): left click punches or swings. With a gun out it only shoots. Keys not set here act as on foot.", "A pé sem arma de fogo na mão (desarmado, arma branca ou de arremesso): o botão esquerdo golpeia. Com uma arma de fogo, ele só atira."),
+    ("While the weapon wheel key is held.", "Com a tecla da roda de armas segurada."),
+    ("Movement comes from the on-foot section; the parachute actions are native keys.", "O movimento vem da seção a pé; as ações do paraquedas são teclas nativas."),
+    ("Minigames: W A S D is the left stick and the mouse the right one.", "Minijogos: W A S D é o analógico esquerdo e o mouse, o direito."),
+    ("At the pool table while adjusting the cue: the mouse moves the point it hits.", "Na mesa de sinuca, ajustando o taco: o mouse move o ponto que ele acerta."),
+    ("At the pool table while placing the cue ball: W A S D move it.", "Na mesa de sinuca, posicionando a bola branca: W A S D a movem."),
+    ("While the vehicle / radio menu is open; keys not set here keep driving.", "Com o menu do veículo / rádio aberto; teclas não definidas aqui continuam dirigindo."),
+    ("In the radio menu with right mouse held: the wheel moves the left rail.", "No menu do rádio com o botão direito segurado: a roda move a barra da esquerda."),
+    ("The radio's On Demand episode list.", "A lista de episódios On Demand do rádio."),
+    ("While E is held in a vehicle next to someone: greet or taunt them.", "Com E segurado num veículo ao lado de alguém: cumprimentar ou provocar."),
+    ("Pause menu, cutscenes, shops. These keep the usual PC extras (Esc, Backspace, right click = back).", "Menu de pausa, cenas, lojas. Mantêm os extras comuns do PC (Esc, Backspace, botão direito = voltar)."),
+    ("While the world map is open; keys not set here fall through to the menus.", "Com o mapa aberto; teclas não definidas aqui seguem as dos menus."),
+    ("No issues", "Nenhum problema"),
+    ("No preset", "Sem predefinição"),
+    ("Key", "Tecla"),
+    ("Issues", "Problemas"),
 ];
 
 #[cfg(test)]
@@ -245,6 +285,9 @@ mod tests {
                     }
                 }
             }
+        }
+        for s in crate::editor::model::STATES.iter() {
+            missing.extend([Some(s.label), Some(s.group), s.note].into_iter().flatten().filter(|t| portuguese(t).is_none()));
         }
         assert!(missing.is_empty(), "{missing:#?}");
     }

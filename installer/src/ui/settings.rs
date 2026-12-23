@@ -251,7 +251,7 @@ impl SettingsTab {
             let folder = shared.settings.game_folder.clone();
             theme::row(ui, "Game folder", Some(if folder.is_empty() { "Not chosen yet: see the Install tab." } else { &folder }), |_| {});
             theme::divider(ui);
-            theme::row(ui, "Language", Some("The app's texts. The names of the game's actions stay in English."), |ui| {
+            theme::row(ui, "Language", Some("Game actions stay in English."), |ui| {
                 let mut language = shared.settings.language.clone();
                 let name = |l: &str| match l { "en" => "English", "pt" => "Português (Brasil)", _ => tr("Same as the system") };
                 egui::ComboBox::from_id_salt("language").selected_text(name(&language)).show_ui(ui, |ui| {

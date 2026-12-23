@@ -352,7 +352,7 @@ impl BindingsTab {
         let edited = |name: &str| if dirty { format!("{name} (edited)") } else { name.to_string() };
         let shown = match &active {
             Some((_, name, _)) => edited(name),
-            None => "No preset".to_string(),
+            None => tr("No preset").to_string(),
         };
         let active_id = active.as_ref().map(|a| a.0.clone()).unwrap_or_default();
         let mut pick: Option<String> = None;
@@ -680,11 +680,11 @@ impl BindingsTab {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     for group in model::GROUPS {
-                        ui.label(RichText::new(group.to_uppercase()).size(11.0).color(theme::FAINT).extra_letter_spacing(0.8));
+                        ui.label(RichText::new(tr(group).to_uppercase()).size(11.0).color(theme::FAINT).extra_letter_spacing(0.8));
                         ui.add_space(2.0);
                         for s in STATES.iter().filter(|s| s.group == group) {
                             let selected = std::ptr::eq(self.state, s);
-                            if side_item(ui, s.label, selected, issues.get(s.id).copied().unwrap_or(0)).clicked() {
+                            if side_item(ui, tr(s.label), selected, issues.get(s.id).copied().unwrap_or(0)).clicked() {
                                 self.state = s;
                             }
                         }
@@ -699,14 +699,14 @@ impl BindingsTab {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(self.state.label).size(22.0).strong().color(theme::TEXT));
+                ui.label(RichText::new(tr(self.state.label)).size(22.0).strong().color(theme::TEXT));
                 if let Some(n) = self.state.note {
-                    ui.label(RichText::new(n).color(theme::MUTED).size(13.0));
+                    ui.label(RichText::new(tr(n)).color(theme::MUTED).size(13.0));
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let n = ed.warnings.len();
-                let (text, color) = if n == 0 { ("No issues".to_string(), theme::GOOD) } else { (format!("{n} issue{}", if n == 1 { "" } else { "s" }), theme::WARN) };
+                let (text, color) = if n == 0 { (tr("No issues").to_string(), theme::GOOD) } else { (format!("{n} issue{}", if n == 1 { "" } else { "s" }), theme::WARN) };
                 if theme::pill(ui, &text, color).interact(Sense::click()).on_hover_text(tr("Show the issues")).clicked() {
                     self.drawer = Drawer::Issues;
                     self.drawer_open = true;
@@ -931,7 +931,7 @@ impl BindingsTab {
         // Hover: everything the key does.
         let resp = if let Some(s) = slot.filter(|s| !s.controls.is_empty()) {
             resp.on_hover_ui(|ui| {
-                ui.label(RichText::new(format!("{} · {}", key_label(key), self.state.label)).strong());
+                ui.label(RichText::new(format!("{} · {}", key_label(key), tr(self.state.label))).strong());
                 for c in s.controls.iter() {
                     ui.horizontal(|ui| {
                         let (r, p) = ui.allocate_painter(egui::vec2(8.0, 14.0), Sense::hover());
@@ -1013,7 +1013,7 @@ impl BindingsTab {
             .frame(egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0_f32, theme::LINE)).inner_margin(egui::Margin { left: 20, right: 20, top: 8, bottom: 12 }))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    for (d, name) in [(Drawer::Key, "Key".to_string()), (Drawer::Issues, count_label("Issues", n_issues)), (Drawer::Changes, count_label("Unsaved changes", n_changes))] {
+                    for (d, name) in [(Drawer::Key, tr("Key").to_string()), (Drawer::Issues, count_label(tr("Issues"), n_issues)), (Drawer::Changes, count_label(tr("Unsaved changes"), n_changes))] {
                         if super::tab_button(ui, &name, self.drawer == d && self.drawer_open).clicked() {
                             if self.drawer == d {
                                 self.drawer_open = !self.drawer_open;
