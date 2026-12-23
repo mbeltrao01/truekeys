@@ -15,9 +15,37 @@
 
 Native keyboard & mouse controls for one console build of a game that PC hosts can run.
 
+> **This is a community fork** of [FiveNine/truekeys](https://github.com/FiveNine/truekeys), kept by
+> [mbeltrao01](https://github.com/mbeltrao01). truekeys was made by **FiveNine** and its
+> contributors; this fork brings together fixes that were waiting there. See
+> [Credits](#credits) and [what's different](#whats-different-in-this-fork).
+
+## What's different in this fork
+
+0.7.0, on top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
+
+| Change | From |
+|---|---|
+| Arcade games on the mouse; the wheel scrolls phone pages | mbeltrao01 ([#153](https://github.com/FiveNine/truekeys/pull/153)) |
+| Throwing or dropping an item no longer kicks the bin | BJ-Hawk ([#214](https://github.com/FiveNine/truekeys/pull/214)) |
+| Knives and melee weapons: click swings, aim + click throws the knife | bencrow7-cpu ([#204](https://github.com/FiveNine/truekeys/pull/204)) |
+| Cartel Heist's cable follows the mouse | voznyiarsen ([#182](https://github.com/FiveNine/truekeys/pull/182)), detection narrowed here |
+| The mission drone turns with the mouse | voznyiarsen ([#218](https://github.com/FiveNine/truekeys/pull/218)), helicopters keep mouse look; not tried in game |
+| Company Cars: G confirms | kamotora ([#231](https://github.com/FiveNine/truekeys/pull/231)) |
+| The map keeps a picked place's card open | ncla ([#196](https://github.com/FiveNine/truekeys/pull/196)) |
+| Chapter 5's grate cutter | cxy0072019-sketch ([#143](https://github.com/FiveNine/truekeys/pull/143)) |
+| `overlay_key` frees the mouse for another mod's window | Vausito ([#240](https://github.com/FiveNine/truekeys/pull/240)) |
+| Planes: A / D roll, `plane_steer` puts the stick on the mouse | DaSonOfPoseidon ([#169](https://github.com/FiveNine/truekeys/pull/169)) |
+| Keypad direction keys can be set | m0rphMZ ([#175](https://github.com/FiveNine/truekeys/pull/175)) |
+| PengVIn: newer settings, Wayland keyboard and pointer | lucius-core ([#235](https://github.com/FiveNine/truekeys/pull/235)), gw1337x ([#202](https://github.com/FiveNine/truekeys/pull/202)) |
+| VODKA: also switches off `NativeActions`, `KeyboardDriving`, `WheelWeaponSwitch` and `AutoPadLayout` when they are on (dead E and clicks); not tried in game | this fork |
+| Proton: no crash when a controller takes over ([#150](https://github.com/FiveNine/truekeys/issues/150)); not tried in game | this fork |
+| The app in Portuguese (Brazil), by the system's language or in Settings | hugocosta7400-ops ([#234](https://github.com/FiveNine/truekeys/pull/234)), finished here |
+| The zip works with Americas Launcher's install button again ([#197](https://github.com/FiveNine/truekeys/issues/197)); not tried with the launcher | this fork |
+
 ## Install
 
-1. Download from [Releases](https://github.com/FiveNine/truekeys/releases):
+1. Download from [Releases](https://github.com/mbeltrao01/truekeys/releases):
    - **Windows:** `truekeys-<version>-windows.zip`. **Extract all of it** to a folder (right-click →
      *Extract All…*): `truekeys.exe` needs `truekeys.dll` next to it, and running it from inside the
      zip doesn't bring that along.
@@ -74,11 +102,11 @@ back:
 - `vcruntime140_1.dll` in the game folder: a second copy of truekeys, with the game's own file kept
   as `vcruntime140_1_original.dll`. PengVIn serves the FidelityFX loader itself while its FSR 4 is
   on and never loads the file; this one it always loads. On other hosts it only passes calls on.
-- `keyboard_mouse = false` under `[input]` and `key_prompts = false` under `[dev.rico]` in
+- `keyboard_mouse = false`, `keyboard_to_title = true` and `mouse_capture = true` under `[input]` in
   `~/.config/PengVIn/config.toml`. PengVIn's own keyboard and mouse mode changes the same places in
   the game's code, so only one of the two can be on. If it is on, truekeys stays off and says so in
   `truekeys.log` (written in that case even with logging off). With another settings file
-  (`--config`) or a profile that switches it on, set the two lines there yourself.
+  (`--config`) or a profile that switches it on, set these lines there yourself.
 
 PengVIn sends no window messages, so truekeys reads the mouse from the display server (Wayland, or
 X11). PengVIn keeps the pointer hidden and locked to the window, so menus and the map show no
@@ -94,8 +122,9 @@ as truekeys, so the two fight. Tick **I use VODKA** in the installer (without a 
 an update keeps your choice; untick it (`--no-vodka`) to take it out again. That does two things,
 and **Uninstall** takes both back:
 
-- `Enabled = 0` in `bindings.ini` in the game folder, which is where VODKA keeps its bindings. Only
-  that one line changes, with a comment holding the line that was there.
+- `Enabled = 0` in `bindings.ini` in the game folder, which is where VODKA keeps its bindings, and
+  `NativeActions`, `KeyboardDriving`, `WheelWeaponSwitch` and `AutoPadLayout` to 0 where they are on.
+  Only those lines change, each with a comment holding the line that was there.
 - `vodka = on` in `truekeys.ini`. With it, truekeys checks the bindings file VODKA really uses each
   time the game starts (VODKA's launcher passes it to the game). If you picked another bindings file
   in VODKA's launcher, or switched VODKA's mode back on in its menu, truekeys switches it off there
@@ -610,3 +639,11 @@ input), and one key per function. AI agents: [AGENTS.md](AGENTS.md).
 [GNU General Public License v3.0](LICENSE) for everything except the third-party content listed in
 [THIRD-PARTY.md](THIRD-PARTY.md). You can use, change and share truekeys, but if you pass on a copy or
 a changed version, it has to stay under the GPL, with its source available.
+
+## Credits
+
+truekeys was created by [FiveNine](https://github.com/FiveNine), with MaximusStalsky, Night6767,
+r32601366, Mikurosama, LightEastDS and
+[everyone who contributed](https://github.com/FiveNine/truekeys/graphs/contributors). Their commits
+are in this repository's history under their own names, and so are those of the pull requests listed
+[above](#whats-different-in-this-fork). The license is unchanged: [GNU GPL v3.0](LICENSE).
