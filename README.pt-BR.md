@@ -37,7 +37,7 @@ Ele parte do truekeys 0.6.2. "Não testado no jogo" quer dizer que só os testes
   direito do controle. Confirmado no jogo. Com `camera = native`, ela agora gira pelo próprio movimento do
   mouse, como na mira, e não na velocidade de um analógico. Confirmado no jogo.
   A rodinha do mouse dá zoom na câmera do celular, em vez de trocar de arma. Confirmado no jogo.
-  A luz da câmera do celular fica no `L`, e não no `Tab`, que ali também sacava a arma. As teclas estão na
+  A luz da câmera do celular fica no `T`, e não no `Tab`, que ali também sacava a arma. As teclas estão na
   nova seção `[phone_camera]`. Não testado no jogo.
 - **0.10.5**: nas [teclas do mbeltrao01](#teclas-do-mbeltrao01), o R a pé voltou a bater como antes da
   0.9, para arrombar portas nos roubos. Testado no jogo: funciona.

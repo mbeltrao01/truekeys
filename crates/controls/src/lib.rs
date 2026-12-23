@@ -2310,7 +2310,7 @@ mod game {
             // SAFETY: as for play_state; reads only.
             muted.extend(crate::fly::HEIGHT.iter().chain(more).filter_map(|&id| unsafe { hooks::action_state(base, id) }));
         }
-        // The phone's camera (phone_camera.rs): what Tab does natively is let go.
+        // The phone's camera (phone_camera.rs): what Tab and T do natively is let go.
         if k.phone_camera_on && k.cfg.has_section("phone_camera") {
             // SAFETY: as above.
             muted.extend(crate::phone_camera::LET_GO.iter().filter_map(|&id| unsafe { hooks::action_state(base, id) }));
