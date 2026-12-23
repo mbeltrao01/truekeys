@@ -2951,7 +2951,7 @@ dependencies = [
 
 [[package]]
 name = "truekeys"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "eframe",
  "embed-resource",

@@ -46,6 +46,7 @@ static CARDS: &[(&str, &str, &[Opt], bool)] = &[
         o("mouse", "plane_steer", "Fly planes with the mouse", "The mouse raises and lowers the nose and turns. Off: only the keys.", ON_OFF),
         o("mouse", "heli_steer", "Fly helicopters with the mouse", "The mouse tilts the helicopter. Off: only the keys.", ON_OFF),
         o("mouse", "plane_sensitivity", "Mouse speed when flying", "", AIM_SPEED),
+        o("mouse", "drone_sensitivity", "Drone turning speed", "How fast the mouse turns a mission's drone.", Kind::Slider(0.5, 10.0, 0.1, 1, "x")),
         o("options", "plane_look_key", "Look around while flying", "Hold it and the mouse moves only the camera.", Kind::Key),
         o("mouse", "vehicle_auto_center", "Camera behind the vehicle", "Whether it goes back there on its own.", Kind::Choice(&[("off", "Stays where I leave it"), ("auto", "Goes back after a moment"), ("on", "Always goes back")])),
     ], false),

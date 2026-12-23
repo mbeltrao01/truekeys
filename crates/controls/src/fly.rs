@@ -38,19 +38,23 @@ pub fn turned(read: impl Fn(usize) -> bool) -> bool {
     flying(&read) && !PERSON.iter().any(|&id| read(id))
 }
 
-/// The two height actions' states while `[fly]` is in front, else 0.
-static MUTED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+/// The states of the actions let go: the two height ones while `[fly]` is in front, and for a drone
+/// (drone.rs) what else its down key does.
+static MUTED: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
+static MUTED_LEN: AtomicUsize = AtomicUsize::new(0);
 
-pub fn mute(states: [usize; 2]) {
-    for (m, s) in MUTED.iter().zip(states) {
+pub fn mute(states: &[usize]) {
+    let n = states.len().min(MUTED.len());
+    for (m, &s) in MUTED.iter().zip(states) {
         m.store(s, Relaxed);
     }
+    MUTED_LEN.store(n, Relaxed);
 }
 
 /// Whether the game's own value of the action with this state counts as let go.
 #[inline]
 pub fn muted(state: usize) -> bool {
-    state != 0 && MUTED.iter().any(|m| m.load(Relaxed) == state)
+    state != 0 && MUTED[..MUTED_LEN.load(Relaxed).min(MUTED.len())].iter().any(|m| m.load(Relaxed) == state)
 }
 
 /// Since when the flight actions, and the fly, have been seen without a break.
@@ -152,9 +156,9 @@ mod tests {
 
     #[test]
     fn only_the_height_is_muted() {
-        mute([0x1000, 0x2000]);
+        mute(&[0x1000, 0x2000]);
         assert!(muted(0x1000) && muted(0x2000) && !muted(0x3000) && !muted(0));
-        mute([0; 2]);
+        mute(&[]);
         assert!(!muted(0x1000) && !muted(0));
     }
 }

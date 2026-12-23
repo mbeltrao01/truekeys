@@ -200,6 +200,8 @@ pub struct Mouse {
     /// Planes: the mouse is the stick, pitch and rudder (plane.rs).
     pub plane_steer: bool,
     pub plane_sensitivity: f32,
+    /// `drone_sensitivity`: how fast the mouse turns a mission's drone.
+    pub drone_sensitivity: f32,
     /// Helicopters: the mouse is the stick, pitch and roll (plane.rs).
     pub heli_steer: bool,
     /// The mouse is the right stick for what reads one outside the cameras (rstick.rs).
@@ -239,6 +241,7 @@ impl Default for Mouse {
             vehicle_auto_center: 1,
             plane_steer: false,
             plane_sensitivity: 1.0,
+            drone_sensitivity: 3.0,
             heli_steer: false,
             right_stick: true,
             right_stick_sensitivity: 1.0,
@@ -987,6 +990,7 @@ impl Config {
             "right_stick_sensitivity" => m.right_stick_sensitivity = num(0.05, 10.0)?,
             "menu_scroll" => m.menu_scroll = flag()?,
             "plane_sensitivity" => m.plane_sensitivity = num(0.05, 10.0)?,
+            "drone_sensitivity" => m.drone_sensitivity = num(0.05, 10.0)?,
             "vehicle_auto_center" => {
                 m.vehicle_auto_center = match value.to_ascii_lowercase().as_str() {
                     "on" | "true" | "1" | "yes" => 0,

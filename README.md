@@ -24,9 +24,20 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.3
+
+Not tried in the game yet.
+
+- Flying the drone down no longer leaves it: `F` does that now, and what else `Ctrl` does natively is
+  let go while the drone is flown.
+- The mouse turns the drone about three times as fast for the same movement, up to the drone's own
+  top speed. `drone_sensitivity` in `[mouse]` sets it, also from the app.
+- The "everything near WASD" preset drops the weapon with X in the weapon wheel (Tab + X), instead of
+  Ctrl.
+
 ### 0.10.2
 
-From a play session's log; the changes themselves are not tried in the game yet.
+From a play session's log. Tried in the game since: the drone's keys and the wheel in the menus.
 
 - Photo mode opened from a car has the keys it has on foot: W / S move the camera forward / back too.
 - The mission drone flies like the fly: the mouse turns it (smoothly), W / S and A / D move it, Space

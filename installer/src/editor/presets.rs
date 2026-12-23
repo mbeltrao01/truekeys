@@ -29,7 +29,7 @@ pub static PRESETS: &[Preset] = &[
     Preset {
         id: "near",
         label: "Close to WASD (RDR2 / GTA 5)",
-        description: "No arrows or numpad in play. L Alt held opens the character menu (Q confirms), tapped uses the quick item. Middle mouse is the phone. V: camera; aiming, held, scope / weapon special. X: holster. B: ping, held the second option. L Ctrl tapped crouches, held rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
+        description: "No arrows or numpad in play. L Alt held opens the character menu (Q confirms), tapped uses the quick item. Middle mouse is the phone. V: camera; aiming, held, scope / weapon special. X: holster; in the weapon wheel (Tab held), drops the weapon. B: ping, held the second option. L Ctrl tapped crouches, held rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
         caution: Some("Not tried in the game yet. It uses the spare keys F25 to F32, which are new: if one of these keys does nothing, go back to the default and report it."),
     },
     Preset {
@@ -328,6 +328,11 @@ fn apply_near(doc: &Doc) -> Applied {
     });
     r.split_words("Scope and weapon special off the up arrow", "Up", "F27", &["TOGGLE_WEAPON_SCOPE", "WEAPON_SPECIAL", "SPORTS_DETAIL_SIGHT"]);
     set(&mut r, "V aiming: down the sight; held, scope or weapon special", "aim", "V", "short:key:F19 hold:key:F27");
+    r.split_words("Drop in the weapon wheel on X", "LCtrl", "X", &["HUD_QUICK_SELECT_DROP_TARGET", "HUD_QUICK_SELECT_DROP_TARGET_LOOT"]);
+    r.step("X in the weapon wheel doesn't holster too", |d| {
+        need_section(d, "wheel")?;
+        Ok(set_bind(d, "wheel", "X", "")?)
+    });
     r.split_words("Second option, other hand, player menu off the left arrow", "Left", "F29", &[
         "CONTEXT_SECONDARY", "ITEM_HAND_SWAP", "PLAYER_MENU", "QUICK_USE_ITEM_ALT", "WEAPON_SPECIAL_THREE", "WEAPON_HOMING_NEW_TARGET", "SCOPED_DETONATE",
     ]);
@@ -465,6 +470,8 @@ mod tests {
         assert!(m.native.iter().any(|n| n.key == "Q" && n.words.iter().any(|w| w == "SWITCH_CHARACTER")), "the menu's confirm is a key of its own");
         assert_eq!(words("foot", "LCtrl"), "short:key:F26 hold:key:F31");
         assert_eq!((words("foot", "V").as_str(), words("foot", "X").as_str()), ("key:F20", "tap:key:Tab"));
+        assert!(m.native.iter().any(|n| n.key == "X" && n.words.iter().any(|w| w == "HUD_QUICK_SELECT_DROP_TARGET")));
+        assert_eq!(effective_words(&a.doc, "wheel", "X"), Some(Vec::new()), "the wheel's X only drops");
         assert_eq!((words("motorbike", "LShift").as_str(), words("heli", "LShift").as_str()), ("pad:LS_UP", ""), "only what leaned leans");
         let pads = |t: &str| t.matches("pad:").count();
         assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));

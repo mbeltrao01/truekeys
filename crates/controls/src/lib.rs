@@ -510,6 +510,8 @@ mod game {
         /// as that stick, and the last step's time.
         drone: bool,
         drone_stick: crate::plane::Steer,
+        /// What the drone's down key does natively, let go meanwhile (drone.rs).
+        drone_mute: Vec<usize>,
         drone_ms: u64,
         drone_watch_ms: u64,
         /// When the pressure actions' states were last looked up.
@@ -2253,6 +2255,7 @@ mod game {
         if drone != k.drone {
             k.drone = drone;
             k.drone_stick = Default::default();
+            k.drone_mute = if drone { crate::drone::on_the_down_key(&k.cfg).iter().filter_map(|n| k.action_id(n)).collect() } else { Vec::new() };
             k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
         }
         let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
@@ -2295,12 +2298,13 @@ mod game {
         }
         // The drone's W / S fly it, and the native throttle on them is let go, as the fly's.
         let drone_keys = drone && k.cfg.has_section("drone");
-        crate::fly::mute(if fly || drone_keys {
+        let mut muted: Vec<usize> = Vec::new();
+        if fly || drone_keys {
+            let more = if drone_keys { k.drone_mute.as_slice() } else { &[] };
             // SAFETY: as for play_state; reads only.
-            crate::fly::HEIGHT.map(|id| unsafe { hooks::action_state(base, id) }.unwrap_or(0))
-        } else {
-            [0; 2]
-        });
+            muted.extend(crate::fly::HEIGHT.iter().chain(more).filter_map(|&id| unsafe { hooks::action_state(base, id) }));
+        }
+        crate::fly::mute(&muted);
         // A firearm in the right hand (weapons.rs): read every tick on foot, so holstering and the
         // game's own equips count. An item not among the carried weapons yet reads them again.
         let mut gun = false;
@@ -3354,7 +3358,7 @@ mod game {
             camera::NATIVE_ON.store(false, Ordering::Release);
             let (dx, dy) = camera::take();
             let m = k.cfg.mouse;
-            let (x, y) = k.drone_stick.step_look((dx, dy), m.plane_sensitivity, m.vertical_sensitivity, drone_dt, m.invert_y);
+            let (x, y) = k.drone_stick.step_look((dx, dy), m.drone_sensitivity, m.vertical_sensitivity, drone_dt, m.invert_y);
             for (id, v) in [(k.ids.look_lr, x), (k.ids.look_ud, y)] {
                 if let (Some(id), true) = (id, v != 0.0) {
                     *values.entry(id).or_insert(0.0) += v;
@@ -4407,6 +4411,7 @@ mod game {
                 cable_watch_ms: 0,
                 drone: false,
                 drone_stick: Default::default(),
+                drone_mute: Vec::new(),
                 drone_ms: 0,
                 drone_watch_ms: 0,
                 pressure_states_ms: 0,

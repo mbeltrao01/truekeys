@@ -305,8 +305,12 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
             learn::source(state as usize, src);
         }
     }
-    // Overlay mode: every action is let go, with nothing in its history.
-    if crate::overlay::on() {
+    // The fly's height and the drone's down key (fly.rs): only what the mod sends, not the key the
+    // game has on it.
+    let muted = crate::fly::muted(state as usize);
+    // Overlay mode: every action is let go, with nothing in its history. The same for a muted one
+    // the mod doesn't send.
+    if crate::overlay::on() || (muted && find_slot(state as usize).is_none()) {
         let mut copy = original.read_unaligned();
         copy[..4].fill(0);
         let cell = &CELLS[CELL_AT.fetch_add(1, Ordering::Relaxed) % CELLS.len()];
@@ -324,15 +328,10 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
         return out.cast::<Row>().cast_const();
     }
     let pressure = pressure_for(state as usize);
-    // The fly's height (fly.rs): only what the mod sends, not the key the game has on it.
-    let muted = crate::fly::muted(state as usize);
     let Some(slot) = find_slot(state as usize) else {
         // A pressure action the mod doesn't drive (a native key): its values scaled, the rest
         // (history included) as the game has it.
-        if pressure.is_none() && !muted {
-            return original;
-        }
-        let (m, p) = if muted { (0.0, 0.0) } else { pressure.unwrap_or((1.0, 1.0)) };
+        let Some((m, p)) = pressure else { return original };
         let mut copy = original.read_unaligned();
         copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
         copy[3] = (f32::from_bits(copy[3]) * p).to_bits();

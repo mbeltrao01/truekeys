@@ -20,6 +20,16 @@ pub fn watches_action(id: usize) -> bool {
     id == LOOK_LR || id == LOOK_UD || FLY_YAW.contains(&id)
 }
 
+/// What [drone]'s down key does natively (Ctrl: also the pad B's "exit"), by name: let go while the
+/// drone is flown, so that flying down doesn't leave it. The section has the exit on a key of its own.
+pub fn on_the_down_key(cfg: &crate::config::Config) -> alloc::vec::Vec<&str> {
+    use crate::config::What;
+    let Some(section) = cfg.sections.iter().find(|s| s.name == "drone") else { return Default::default() };
+    let down = section.binds.iter().find(|(_, t)| t.iter().any(|t| matches!(&t.what, What::Action(n, ..) if n == "VEH_FLY_THROTTLE_DOWN")));
+    let Some(&(key, _)) = down else { return Default::default() };
+    cfg.keybind.iter().filter(|(_, k)| *k == key).map(|(n, _)| n.as_str()).collect()
+}
+
 /// The drone, by what the game has read lately: `LOOK_LR`, and no helicopter yaw.
 pub fn yawing(read: impl Fn(usize) -> bool) -> bool {
     read(LOOK_LR) && !FLY_YAW.iter().any(|&id| read(id))
@@ -28,6 +38,27 @@ pub fn yawing(read: impl Fn(usize) -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_down_key_does_not_leave_the_drone() {
+        use crate::config::{key_code, Config, What};
+        let ini = include_str!("../../../config/truekeys.ini");
+        let (c, _) = Config::parse(ini);
+        let native = on_the_down_key(&c);
+        let sends = |c: &Config, key: &str| -> alloc::vec::Vec<alloc::string::String> {
+            let chain = c.with_layer(c.chain("heli", false), "drone");
+            c.lookup(&chain, key_code(key).unwrap()).unwrap().iter().filter_map(|t| if let What::Action(n, ..) = &t.what { Some(n.clone()) } else { None }).collect()
+        };
+        for exit in ["CONTEXT_B", "SCRIPT_RRIGHT"] {
+            assert!(native.contains(&exit), "{exit}");
+            assert!(sends(&c, "F").iter().any(|n| n == exit) && !sends(&c, "LCtrl").iter().any(|n| n == exit), "{exit}");
+        }
+        assert!(native.len() + 2 <= 64, "fly.rs's table holds them");
+        // Down on another key: what that one does is let go instead.
+        let moved = ini.replace("LCtrl = VEH_FLY_THROTTLE_DOWN", "X = VEH_FLY_THROTTLE_DOWN");
+        let (c, _) = Config::parse(&moved);
+        assert!(on_the_down_key(&c).contains(&"VEH_DUCK") && !on_the_down_key(&c).contains(&"CONTEXT_B"));
+    }
 
     #[test]
     fn turning_by_its_reads() {
