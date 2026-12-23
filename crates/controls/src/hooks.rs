@@ -442,6 +442,8 @@ pub mod learn {
     pub const POOL_READS: u32 = 32;
     pub const PHONE_READS: u32 = 64;
     pub const DRONE_READS: u32 = 128;
+    /// An arcade game is open (arcade.rs): its candidate stick axes are watched.
+    pub const ARCADE_READS: u32 = 1024;
     pub const BINOCULAR_READS: u32 = 256;
     pub const GRATE_READS: u32 = 512;
 
@@ -471,7 +473,9 @@ pub mod learn {
         if let Some(id) = id_of(state) {
             let binoculars = tracking & BINOCULAR_READS != 0 && crate::scope::watches_action(id);
             let grate = tracking & GRATE_READS != 0 && crate::grate::watches(id);
-            if grate || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
+            let arcade = tracking & ARCADE_READS != 0 && crate::arcade::watches_action(id);
+            let phone = tracking & PHONE_READS != 0 && crate::phone_scroll::watches_action(id);
+            if grate || arcade || phone || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
                 READ[id].store(frame(), Ordering::Relaxed);
             }
         }
