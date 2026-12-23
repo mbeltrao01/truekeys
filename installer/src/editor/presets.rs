@@ -517,6 +517,9 @@ mod tests {
         let pads = |t: &str| t.matches("= pad:").count();
         assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));
         let words = |s: &str, k: &str| effective_words(&a.doc, s, k).unwrap_or_default().join(" ");
+        // R sends the strikes themselves, as this player's file always had them: through F23 he couldn't
+        // break doors in during robberies.
+        assert!(words("foot", "R").starts_with("MELEE_ATTACK ") && !words("foot", "R").contains("key:"));
         for sec in ["motorbike", "bicycle"] {
             assert_eq!((words(sec, "LShift").as_str(), words(sec, "LCtrl").as_str()), ("pad:LS_UP", "pad:LS_DOWN"), "{sec}");
         }

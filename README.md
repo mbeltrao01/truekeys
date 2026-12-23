@@ -30,6 +30,11 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.5
+
+- [mbeltrao01's keys](#mbeltrao01s-keys): on foot R sends the strikes as it did before 0.9, to break doors in
+  during robberies. Not tried in the game again yet.
+
 ### 0.10.4
 
 - A new preset with the keys of the player who keeps this fork: [mbeltrao01's keys](#mbeltrao01s-keys).
