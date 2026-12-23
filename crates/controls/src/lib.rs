@@ -52,6 +52,7 @@ mod scope;
 mod grate;
 #[cfg_attr(test, allow(dead_code))]
 mod radiomenu;
+mod fly;
 mod rstick;
 #[cfg_attr(test, allow(dead_code))]
 mod cable;
@@ -600,6 +601,10 @@ mod game {
         /// A menu's page scrolled by the wheel (`[mouse] menu_scroll`).
         menu_scroll: crate::phone_scroll::PhoneScroll,
         menu_scrolling: bool,
+        /// The fly (fly.rs): its reads, whether `[fly]` is in front, whether the mouse turns it.
+        fly_watch: crate::fly::Watch,
+        fly: bool,
+        fly_look: bool,
         /// When each held key with a `repeat(..)` target went down.
         repeat_from: BTreeMap<u16, u64>,
         /// The Windows cursor on the world map, as last seen.
@@ -754,8 +759,8 @@ mod game {
     const ARCADE_GRACE_MS: u64 = 300;
     const WM_SYSCOMMAND: u32 = 0x0112;
     const SC_KEYMENU: usize = 0xF100;
-    /// The pressure key is an Alt key (the window procedure keeps Alt from opening the system menu).
-    static PRESSURE_ALT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    /// An Alt key does something in play (the window procedure keeps Alt from opening the system menu).
+    static PLAY_ALT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     static HOOKED_HWND: AtomicIsize = AtomicIsize::new(0);
     static OLD_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 
@@ -782,8 +787,8 @@ mod game {
             camera::on_main_window_raw_input(lparam);
         }
         // Alt let go on its own opens the window's system menu, which stops the game until Esc:
-        // not while Alt is the pressure key.
-        if msg == WM_SYSCOMMAND && wparam & 0xFFF0 == SC_KEYMENU && PRESSURE_ALT.load(Ordering::Relaxed) {
+        // not while Alt does something in play.
+        if msg == WM_SYSCOMMAND && wparam & 0xFFF0 == SC_KEYMENU && PLAY_ALT.load(Ordering::Relaxed) {
             return 0;
         }
         if msg == host::os::WM_MOUSEWHEEL {
@@ -980,7 +985,7 @@ mod game {
             self.map_pan_keys = cfg.map_pan_keys();
             self.shop_prev_key = cfg.shop_prev_tab_key();
             self.atm_amount_keys = cfg.atm_amount_keys();
-            PRESSURE_ALT.store(matches!(cfg.pressure_key, Some(0x12 | 0xA4 | 0xA5)), Ordering::Relaxed);
+            PLAY_ALT.store(cfg.uses_alt(), Ordering::Relaxed);
             crate::confine::CONFINE.store(cfg.mouse.confine_cursor, Ordering::Relaxed);
             self.cfg = cfg;
         }
@@ -1413,11 +1418,11 @@ mod game {
                 }
                 if let Some(id) = k.action_id(n) {
                     if let Some(first) = want.get(&id) {
-                        // A spare key (F13-F24) as an action's second key: its combo partner. A
+                        // A spare key (F13-F32) as an action's second key: its combo partner. A
                         // pad combo (focus mode: L3 + R3) needs two different sources held; one key
                         // in both entries fires once but never counts as held. The second entry
                         // gets the spare key, which a `key:` alias holds with the first.
-                        if first != c && (0x7C..=0x87).contains(c) && !want_combo.contains_key(&id) {
+                        if first != c && config::is_spare(*c) && !want_combo.contains_key(&id) {
                             want_combo.insert(id, *c);
                         } else if first != c && k.native_warned.insert(id | 0x1000_0000) {
                             let l = alloc::format!(
@@ -2003,7 +2008,7 @@ mod game {
         // lists then change between two updates, never inside one.
         let pad_seen = hooks::take_host_pad_seen();
         let moved = camera::take_moved();
-        let spare = |c: usize| (0x7C..=0x87).contains(&c);
+        let spare = |c: usize| config::is_spare(c as u16);
         let keys_down = wheel != 0
             || held.iter().any(|&c| !spare(usize::from(c)))
             || table.0.iter().enumerate().any(|(c, &d)| d & KEY_DOWN != 0 && !spare(c));
@@ -2248,6 +2253,24 @@ mod game {
             k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
         }
         let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
+        // The mission that turns the player into a fly (fly.rs).
+        let fly_foot = state == "foot" && k.cfg.has_section("fly");
+        hooks::learn::set_tracking(hooks::learn::FLY_READS, fly_foot);
+        let (fly, fly_look) = k.fly_watch.step(now, fly_foot, hooks::learn::read_recently);
+        if (fly, fly_look) != (k.fly, k.fly_look) {
+            (k.fly, k.fly_look) = (fly, fly_look);
+            k.log.line(&alloc::format!(
+                "FLY {}{}",
+                if fly { "the game reads the flight actions on foot: [fly] in front" } else { "over" },
+                if fly_look { ", the mouse turns it" } else { "" }
+            ));
+        }
+        crate::fly::mute(if fly {
+            // SAFETY: as for play_state; reads only.
+            crate::fly::HEIGHT.map(|id| unsafe { hooks::action_state(base, id) }.unwrap_or(0))
+        } else {
+            [0; 2]
+        });
         // The pool table's modes (pool.rs), looked for while the game reads the cue's aim.
         // SAFETY: as for play_state; reads only.
         hooks::POOL_STATE.store(unsafe { hooks::action_state(base, crate::pool::AIM_LR) }.unwrap_or(0), Ordering::Relaxed);
@@ -2656,7 +2679,7 @@ mod game {
             layers.insert(0, String::from("melee"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
-        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue")] {
+        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
                 layers.push(String::from(n));
             }
@@ -2870,7 +2893,7 @@ mod game {
                 }
             }
             for t in targets {
-                if t.toggle || t.short || t.hold {
+                if t.toggle || t.short || t.hold || t.double {
                     continue;
                 }
                 if t.repeat {
@@ -2925,6 +2948,7 @@ mod game {
             host::log::line(format_args!("truekeys: hold prompt, short release, sending melee tap"));
         }
         let tap_hold_held: Vec<u16> = held.iter().copied().filter(|&c| !(phone_here && phone_mouse(c))).collect();
+        k.tap_hold.double_ms = k.cfg.double_ms;
         let tap_hold_step = k.tap_hold.step(
             now,
             k.cfg.hold_ms,
@@ -3129,7 +3153,7 @@ mod game {
         let live = focus.is_some() && state != "menu" && !phone_nav && !pad_mode;
         let play_cursor = focus.is_some() && state != "menu";
         let menu_blocks_look = k.picker_open || shop_accept;
-        let native = k.cfg.mouse.camera == CameraMode::Native && crate::LOOK_HOOKED.load(Ordering::Relaxed);
+        let native = k.cfg.mouse.camera == CameraMode::Native && crate::LOOK_HOOKED.load(Ordering::Relaxed) && !k.fly_look;
         camera::NATIVE_Y_FACTOR.store(k.cfg.mouse.vertical_sensitivity.to_bits(), Ordering::Relaxed);
         // With a controller the right stick looks as the game has it: coasting, the vehicle
         // camera swinging back.
@@ -3440,6 +3464,9 @@ mod game {
                     // while leaving button and scroll-wheel input alone.
                     cfg_mouse.camera = CameraMode::Off;
                     k.cam_pending = None;
+                } else if k.fly_look && cfg_mouse.camera != CameraMode::Off {
+                    // The fly turns by the look actions only (fly.rs).
+                    cfg_mouse.camera = CameraMode::Look;
                 } else if cfg_mouse.camera == CameraMode::Native {
                     // Not hooked: the old way.
                     cfg_mouse.camera = CameraMode::Direct;
@@ -3461,7 +3488,7 @@ mod game {
         let stick_feed = crate::rstick::feed(crate::rstick::Situation {
             on: k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off,
             manual: k.right_stick_on,
-            free: live && world && !wheel_now && !pressure_down && !minigame && !arcade && !cable && !drone && !pool_shot && !plane
+            free: live && world && !wheel_now && !pressure_down && !minigame && !arcade && !cable && !drone && !pool_shot && !plane && !k.fly_look
                 && !phone_here && !k.picker_open && !k.fishing_active,
             idle: look_idle,
             shop: shop_accept,
@@ -4004,6 +4031,8 @@ mod game {
                         alloc::format!("short:{w}")
                     } else if t.hold {
                         alloc::format!("hold:{w}")
+                    } else if t.double {
+                        alloc::format!("double:{w}")
                     } else if t.toggle {
                         alloc::format!("toggle:{w}")
                     } else {
@@ -4411,6 +4440,9 @@ mod game {
                 right_stick_feed: Default::default(),
                 menu_scroll: Default::default(),
                 menu_scrolling: false,
+                fly_watch: Default::default(),
+                fly: false,
+                fly_look: false,
                 repeat_from: BTreeMap::new(),
                 map_cursor_at: None,
                 plane_ms: 0,

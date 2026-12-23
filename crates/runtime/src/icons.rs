@@ -208,10 +208,10 @@ pub fn key_for(cfg: &Config, state: &str, pad: Pad, name: &str) -> Option<u16> {
     primary(state, name).iter().find_map(|action| key_for_action(cfg, state, action))
 }
 
-/// Keys no keyboard has (F13-F24): the ini uses them as go-betweens (`F13 = FRONTEND_LB` in
+/// Keys no keyboard has (F13-F32): the ini uses them as go-betweens (`F13 = FRONTEND_LB` in
 /// [native], `Q = key:F13` in [menu]).
 fn spare(code: u16) -> bool {
-    (0x7C..=0x87).contains(&code)
+    crate::config::is_spare(code)
 }
 
 /// The key the player presses for `action` (no `INPUT_`) in `state`: a key a section binds to it

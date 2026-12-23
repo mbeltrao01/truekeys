@@ -24,6 +24,18 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.9.0
+
+None of it has been tried in the game yet.
+
+| Change | Issues |
+|---|---|
+| Preset "Close to WASD (RDR2 / GTA 5)": what the arrow keys and the numpad do in play moves within reach, several functions to a key by tap, hold or double press | this fork |
+| `double:` targets: on while the second press of a double press is held (`double_ms`) | this fork |
+| Eight more spare keys, F25 to F32, for functions that share a key by the length of the press | this fork |
+| "Advanced Skunk Apeonomics": the mouse turns the fly, W / S are its speed, A / D go sideways, Space / Ctrl are its height (the `[fly]` section; I J K L before) | [137](https://github.com/FiveNine/truekeys/issues/137), [172](https://github.com/FiveNine/truekeys/issues/172), [178](https://github.com/FiveNine/truekeys/issues/178) |
+| Letting go of Alt no longer opens the window's system menu when Alt has a function in play | this fork |
+
 ### 0.8.0
 
 Worked out from the open issues upstream. None of it has been tried in the game here; where it says
@@ -250,7 +262,8 @@ these copies on Uninstall.
   game runs, except `[native]` lines: change those with the game closed. The file documents its own
   format: besides plain actions a key can carry `tap:` / `tap(from-to):` (timed taps), `toggle:`
   (on until pressed again), `key:` (acts as another key), `layer:` (a section in front while it is
-  held or toggled), `repeat(on-off):` (pressed and let go over and over while held), `level:` (steps the trigger pressure) and `weapon:` (weapon slots).
+  held or toggled), `short:` / `hold:` / `double:` (a tap, a longer press, a double
+  press), `repeat(on-off):` (pressed and let go over and over while held), `level:` (steps the trigger pressure) and `weapon:` (weapon slots).
 - **Logs** next to the game, only with `log = on` in `[options]` (off by default; the app's
   Settings tab has the switch): `truekeys.log` (start-up, icon library, prompt keycaps, one file
   replaced each run), `truekeys-run<N>.log` (bindings read, states, key presses; the newest 10 are
@@ -304,7 +317,10 @@ these copies on Uninstall.
   pitch, sideways the rudder, `plane_sensitivity`; the arcade crosshair's position shape) and the
   camera stays behind it; hold `plane_look_key` (the middle button) to look around. `heli_steer = on`
   does the same for a helicopter, sideways being the roll. Without a numpad, the app's "Keyboard
-  without a numpad" preset puts all of it on I J K L.
+  without a numpad" preset puts all of it on I J K L, and "Close to WASD" flies both on the mouse.
+- **As the fly** ("Advanced Skunk Apeonomics"): the mouse turns it, W / S are its speed forward and
+  back, A / D go sideways, Space / Ctrl are its height (`[fly]`). If the mouse doesn't turn it, press
+  `right_stick_key` (U).
 - **Minigames:** while a lockpick minigame is open (slim jim, hotwire) the mouse is the right
   stick and W A S D the left one; a `[minigame]` section goes in front for other keys. The snap gun
   has one stick, on the mouse: move it to find the direction the lock wants, left click pulls the

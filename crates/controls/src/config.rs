@@ -94,6 +94,8 @@ pub struct Target {
     /// `repeat(on-off):`: pressed for `on` ms, let go for `off` ms, over and over while the key is
     /// held (`window` has the two).
     pub repeat: bool,
+    /// `double:`: on while the second press of a double press is held (tap_hold.rs).
+    pub double: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -256,6 +258,8 @@ pub struct Config {
     keypad_keys: [Option<u16>; 4],
     pub tap_ms: u64,
     pub hold_ms: u64,
+    /// The second press of a `double:` comes within this long of the first one's release.
+    pub double_ms: u64,
     pub wheel_ms: u64,
     pub wheel_gap_ms: u64,
     /// `host_pad = ignore`: while the plug-in is on, the pad input the host gives the game (its
@@ -323,7 +327,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { sections: Vec::new(), aim_key: None, keypad_keys: [None; 4], plane_look_key: None, right_stick_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, overlay_key: None, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
+        Config { sections: Vec::new(), aim_key: None, keypad_keys: [None; 4], plane_look_key: None, right_stick_key: None, tap_ms: 120, hold_ms: 220, double_ms: 250, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, vodka: false, overlay_key: None, pressure_actions: Vec::new(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
     }
 }
 
@@ -427,7 +431,7 @@ pub fn key_code(name: &str) -> Option<u16> {
         return Some(u16::from(b[0].to_ascii_uppercase()));
     }
     if let Some(n) = name.strip_prefix(['F', 'f']).and_then(|n| n.parse::<u16>().ok()) {
-        if (1..=24).contains(&n) {
+        if (1..=32).contains(&n) {
             return Some(0x6F + n);
         }
     }
@@ -437,9 +441,16 @@ pub fn key_code(name: &str) -> Option<u16> {
 pub fn key_name(code: u16) -> String {
     match code {
         0x30..=0x39 | 0x41..=0x5A => String::from(char::from(code as u8)),
-        0x70..=0x87 => alloc::format!("F{}", code - 0x6F),
+        0x70..=0x8F => alloc::format!("F{}", code - 0x6F),
         _ => KEYS.iter().find(|&&(_, c)| c == code).map_or_else(|| alloc::format!("vk{code:#x}"), |&(n, _)| String::from(n)),
     }
+}
+
+/// Keys no keyboard sends, for the plug-in's own presses (`[native] F21 = PICKUP`, `E = key:F21`):
+/// F13 to F24, and the eight codes after them, which Windows leaves unassigned, as F25 to F32. The
+/// game files a key by its number alone (its queue at 0x041C94D0 only looks at `code & 0xF000`).
+pub fn is_spare(code: u16) -> bool {
+    (0x7C..=0x8F).contains(&code)
 }
 
 /// Mouse buttons (read from the OS, not the game's keyboard table).
@@ -449,7 +460,7 @@ pub fn is_mouse_button(code: u16) -> bool {
 
 fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Target>) -> Result<(), String> {
     if let Some(w) = word.strip_prefix("toggle:") {
-        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") {
+        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:") {
             return Err(alloc::format!("toggle: does not combine with tap:/short:/hold: ({word})"));
         }
         let start = out.len();
@@ -459,10 +470,22 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
         }
         return Ok(());
     }
+    if let Some(w) = word.strip_prefix("double:") {
+        let start = out.len();
+        parse_target(w, groups, out)?;
+        if out[start..].iter().any(|t| t.tap || t.short || t.hold || t.toggle || t.repeat || t.double || !matches!(t.what, What::Action(..) | What::Key(_))) {
+            out.truncate(start);
+            return Err(alloc::format!("double: takes plain actions and key: only ({word})"));
+        }
+        for t in &mut out[start..] {
+            t.double = true;
+        }
+        return Ok(());
+    }
     if let Some(step) = word.strip_prefix("level:") {
         let d = step.trim_start_matches('+').parse::<f32>().ok().filter(|d| d.is_finite() && *d != 0.0 && d.abs() <= 1.0);
         let d = d.ok_or_else(|| alloc::format!("bad level step in {word} (level:+0.05 or level:-0.05)"))?;
-        out.push(Target { what: What::Level(d), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false });
+        out.push(Target { what: What::Level(d), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(w) = word.strip_prefix("weapon:") {
@@ -474,14 +497,14 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
                 _ => return Err(alloc::format!("bad weapon target {word} (weapon:1 to weapon:9, weapon:next, weapon:prev)")),
             },
         };
-        out.push(Target { what: What::Weapon(op), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false });
+        out.push(Target { what: What::Weapon(op), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(name) = word.strip_prefix("layer:") {
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
             return Err(alloc::format!("bad layer name in {word}"));
         }
-        out.push(Target { what: What::Layer(name.to_ascii_lowercase()), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false });
+        out.push(Target { what: What::Layer(name.to_ascii_lowercase()), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     let parse_window = |times: &str, kind: &str| -> Result<(u32, u32), String> {
@@ -498,7 +521,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
         let (on, off) = times.split_once('-').ok_or_else(bad)?;
         let ms = |t: &str| t.trim().parse::<u32>().ok().filter(|t| (1..=10_000).contains(t));
         let window = (ms(on).ok_or_else(bad)?, ms(off).ok_or_else(bad)?);
-        if ["tap", "short", "hold:", "toggle:", "repeat("].iter().any(|p| w.starts_with(p)) {
+        if ["tap", "short", "hold:", "toggle:", "repeat(", "double:"].iter().any(|p| w.starts_with(p)) {
             return Err(alloc::format!("repeat: does not combine with tap:/short:/hold:/toggle: ({word})"));
         }
         let start = out.len();
@@ -521,7 +544,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
     } else if let Some((times, w)) = word.strip_prefix("short(").and_then(|r| r.split_once("):")) {
         (false, true, false, parse_window(times, "short")?, w)
     } else if let Some(w) = word.strip_prefix("hold:") {
-        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") {
+        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:") {
             return Err(alloc::format!("hold: does not combine with tap:/short:/toggle: ({word})"));
         }
         (false, false, true, (0, 0), w)
@@ -543,13 +566,14 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
                 window: if timed { window } else { t.window },
                 toggle: t.toggle,
                 repeat: t.repeat,
+                double: t.double,
             });
         }
         return Ok(());
     }
     if let Some(kname) = word.strip_prefix("key:") {
         let code = key_code(kname).ok_or_else(|| alloc::format!("unknown key {kname}"))?;
-        out.push(Target { what: What::Key(code), tap, short, hold, window, toggle: false, repeat: false });
+        out.push(Target { what: What::Key(code), tap, short, hold, window, toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(p) = word.strip_prefix("pad:") {
@@ -557,7 +581,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(p))
             .ok_or_else(|| alloc::format!("unknown pad input {p}"))?;
-        out.push(Target { what: What::Pad(pad.1), tap, short, hold, window, toggle: false, repeat: false });
+        out.push(Target { what: What::Pad(pad.1), tap, short, hold, window, toggle: false, repeat: false, double: false });
         return Ok(());
     }
     let (name, value) = match word.split_once('*') {
@@ -569,7 +593,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
         return Err(alloc::format!("bad action name {word}"));
     }
-    out.push(Target { what: What::Action(canonical_action(name), None, value), tap, short, hold, window, toggle: false, repeat: false });
+    out.push(Target { what: What::Action(canonical_action(name), None, value), tap, short, hold, window, toggle: false, repeat: false, double: false });
     Ok(())
 }
 
@@ -747,6 +771,7 @@ impl Config {
             "right_stick_key" => self.right_stick_key = Some(key_code(value).ok_or_else(|| alloc::format!("unknown key {value}"))?),
             "tap_ms" => self.tap_ms = ms()?,
             "hold_ms" => self.hold_ms = ms()?,
+            "double_ms" => self.double_ms = ms()?,
             "wheel_ms" => self.wheel_ms = ms()?,
             "wheel_gap_ms" => self.wheel_gap_ms = ms()?,
             // Gone (the throttle level is the pressure meter now, which stays where it is set);
@@ -1085,6 +1110,7 @@ impl Config {
         targets.iter().any(|t| {
             !t.tap
                 && !t.short
+                && !t.double
                 && match &t.what {
                     What::Pad(p) => *p == Pad::Button(0x2),
                     What::Key(_) | What::Layer(_) | What::Level(_) | What::Weapon(_) => false,
@@ -1107,6 +1133,14 @@ impl Config {
         None
     }
 
+    /// Whether an Alt key does something in play: the pressure key, or a line of its own.
+    pub fn uses_alt(&self) -> bool {
+        let alt = |k: u16| matches!(k, 0x12 | 0xA4 | 0xA5);
+        self.pressure_key.is_some_and(alt)
+            || self.keybind.iter().any(|(_, k)| alt(*k))
+            || self.sections.iter().any(|s| s.binds.iter().any(|(k, t)| alt(*k) && !t.is_empty()))
+    }
+
     /// When a passenger has the stock inherited vehicle wheel, borrow the
     /// native zoom keys for the binoculars. Preserve explicit unbinds, user
     /// overrides and all other wheel targets. Do not send the scope's extra tap.
@@ -1122,7 +1156,7 @@ impl Config {
             let (_, key) = self.keybind.iter().find(|(a, _)| a == zoom)?;
             // Only reuse spare keys dedicated to zoom. A shared key would also
             // trigger its other native actions each time the wheel turns.
-            ((0x7C..=0x87).contains(key) && self.keybind.iter().all(|(a, k)| k != key || a.starts_with("SNIPER_ZOOM_"))).then_some(*key)
+            (is_spare(*key) && self.keybind.iter().all(|(a, k)| k != key || a.starts_with("SNIPER_ZOOM_"))).then_some(*key)
         };
         let up = direction(WHEEL_UP, "VEH_SELECT_PREV_WEAPON", "SNIPER_ZOOM_IN_SECONDARY")?;
         let down = direction(WHEEL_DOWN, "VEH_SELECT_NEXT_WEAPON", "SNIPER_ZOOM_OUT_SECONDARY")?;
@@ -1686,9 +1720,16 @@ plane_sensitivity = 0
         for (k, d) in [("W", "UP"), ("S", "DOWN"), ("A", "LEFT"), ("D", "RIGHT")] {
             assert!(sends(&stock, k, &alloc::format!("MELEE_GRAPPLE_MOVE_{d}")), "{k}");
         }
-        for (k, a) in [("I", "VEH_FLY_PITCH_DOWN_ONLY"), ("K", "VEH_FLY_PITCH_UP_ONLY"), ("J", "VEH_FLY_ROLL_LEFT_ONLY"), ("L", "VEH_FLY_ROLL_RIGHT_ONLY")] {
-            assert!(sends(&stock, k, a), "{k}");
+        // The fly: speed and sides on the walking keys, which still walk; the height beside them.
+        let fly = |k: &str| {
+            let t = stock.lookup(&stock.with_layer(stock.chain("foot", false), "fly"), key_code(k).unwrap()).unwrap();
+            t.iter().filter_map(|t| if let What::Action(n, ..) = &t.what { Some(n.clone()) } else { None }).collect::<Vec<_>>()
+        };
+        for (k, a, walk) in [("W", "VEH_FLY_PITCH_DOWN_ONLY", "MOVE_UP_ONLY"), ("S", "VEH_FLY_PITCH_UP_ONLY", "MOVE_DOWN_ONLY"), ("A", "VEH_FLY_ROLL_LEFT_ONLY", "MOVE_LEFT_ONLY"), ("D", "VEH_FLY_ROLL_RIGHT_ONLY", "MOVE_RIGHT_ONLY")] {
+            assert!(fly(k).iter().any(|n| n == a) && fly(k).iter().any(|n| n == walk), "{k}");
+            assert!(!sends(&stock, k, a), "{k}: only as the fly");
         }
+        assert_eq!((fly("Space"), fly("LCtrl")), (alloc::vec!["VEH_FLY_THROTTLE_UP".into()], alloc::vec!["VEH_FLY_THROTTLE_DOWN".into()]));
         // AZERTY: the walking keys moved, and the grapple with them.
         let azerty = Config::parse(&ini.replacen("\nW = @LS_UP", "\nZ = @LS_UP", 1).replacen("\nA = @LS_LEFT ", "\nQ = @LS_LEFT ", 1)).0;
         assert!(sends(&azerty, "Z", "MELEE_GRAPPLE_MOVE_UP") && sends(&azerty, "Q", "MELEE_GRAPPLE_MOVE_LEFT") && !sends(&azerty, "W", "MELEE_GRAPPLE_MOVE_UP"));
@@ -1706,6 +1747,28 @@ plane_sensitivity = 0
         let stock = Config::parse(include_str!("../../../config/truekeys.ini")).0;
         let k = stock.right_stick_key.unwrap();
         assert!(!stock.keybind.iter().any(|&(_, c)| c == k) && !stock.sections.iter().any(|s| s.binds.iter().any(|&(c, _)| c == k)));
+    }
+
+    #[test]
+    fn alt_in_play() {
+        let alt = |t: &str| Config::parse(t).0.uses_alt();
+        assert!(!alt("[options]\npressure_key =\n[foot]\nLAlt =\n"));
+        assert!(alt("[options]\npressure_key = LAlt\n"));
+        assert!(alt("[options]\npressure_key =\n[common]\nLAlt = JUMP\n"));
+        assert!(alt("[options]\npressure_key =\n[native]\nRAlt = JUMP\n"));
+    }
+
+    #[test]
+    fn doubles_parse() {
+        let (c, notes) = Config::parse("[options]\ndouble_ms = 300\n[groups]\n@G = JUMP DUCK\n[foot]\nX = short:JUMP double:key:F32 double:@G\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let t = c.lookup(&c.chain("foot", false), key_code("X").unwrap()).unwrap();
+        assert_eq!(c.double_ms, 300);
+        assert!(t[0].short && !t[0].double && t[1..].iter().all(|t| t.double && !t.short) && t.len() == 4);
+        assert_eq!(t[1].what, What::Key(0x8F));
+        let (c, notes) = Config::parse("[foot]\nX = double:tap:JUMP double:layer:a hold:double:JUMP toggle:double:JUMP repeat(5-5):double:JUMP double:double:JUMP double:pad:A\n");
+        assert_eq!(notes.len(), 7, "{notes:?}");
+        assert!(c.lookup(&c.chain("foot", false), key_code("X").unwrap()).is_none_or(|t| t.is_empty()));
     }
 
     #[test]
@@ -1889,7 +1952,7 @@ plane_sensitivity = 0
 
     #[test]
     fn key_names_round_trip() {
-        for n in ["W", "7", "F10", "Mouse2", "WheelUp", "LShift", "Num8", "Period"] {
+        for n in ["W", "7", "F10", "F24", "F25", "F32", "Mouse2", "WheelUp", "LShift", "Num8", "Period"] {
             assert_eq!(key_name(key_code(n).unwrap()), n);
         }
     }

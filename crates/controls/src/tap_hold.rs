@@ -7,6 +7,9 @@
 //! - releasing it before `hold_ms` schedules its `short:` targets (from release);
 //! - holding it past `hold_ms` activates its `hold:` targets continuously until release (and
 //!   never fires the `short:` targets on release);
+//! - `double:` targets are on while the second press of a double press is held (at least `tap_ms`):
+//!   the key let go before `hold_ms` and pressed again within `double_ms`. A key with both waits that
+//!   long before its `short:` targets go out, so a double press never fires them;
 //! - losing focus or changing to a binding without `short:`/`hold:` cancels cleanly without
 //!   firing stale `short:` targets.
 //!
@@ -18,7 +21,7 @@ use crate::config::Target;
 
 /// Whether a binding list uses `short:` or `hold:` targets.
 pub fn uses_short_or_hold(targets: &[Target]) -> bool {
-    targets.iter().any(|t| t.short || t.hold)
+    targets.iter().any(|t| t.short || t.hold || t.double)
 }
 
 /// A `repeat(on-off):` target, `held` ms after its key went down: pressed now?
@@ -32,6 +35,10 @@ struct Entry {
     code: u16,
     pressed_at: u64,
     entered_hold: bool,
+    /// Let go after a short press, waiting for the second one of a `double:`: since when.
+    let_go: Option<u64>,
+    /// The second press is down.
+    second: bool,
     targets: Vec<Target>,
 }
 
@@ -46,6 +53,8 @@ pub struct Step {
 
 #[derive(Clone, Debug, Default)]
 pub struct TapHold {
+    /// How soon the second press of a double press has to come (`[options] double_ms`).
+    pub double_ms: u64,
     entries: Vec<Entry>,
 }
 
@@ -86,6 +95,8 @@ impl TapHold {
                         code,
                         pressed_at: now,
                         entered_hold: false,
+                        let_go: None,
+                        second: false,
                         targets: targets.to_vec(),
                     });
                 }
@@ -96,10 +107,47 @@ impl TapHold {
         let mut keep = Vec::with_capacity(self.entries.len());
         for mut e in self.entries.drain(..) {
             let still_same_mode = lookup(e.code).is_some_and(uses_short_or_hold);
-            if held.contains(&e.code) {
-                if !still_same_mode {
-                    continue;
+            let short = |out: &mut Step, at: u64| {
+                for t in e.targets.iter().filter(|t| t.short) {
+                    let (from, to) = match t.window {
+                        (0, 0) => (0, tap_ms),
+                        (a, b) => (u64::from(a), u64::from(b)),
+                    };
+                    out.fired.push((t.clone(), at + from, at + to));
                 }
+            };
+            if !still_same_mode {
+                continue;
+            }
+            if e.second {
+                if held.contains(&e.code) {
+                    out.held.extend(e.targets.iter().filter(|t| t.double).cloned());
+                    keep.push(e);
+                } else if now < e.pressed_at + tap_ms {
+                    // Let go at once: still a press the game sees.
+                    let until = e.pressed_at + tap_ms;
+                    out.fired.extend(e.targets.iter().filter(|t| t.double).map(|t| (t.clone(), now, until)));
+                }
+                continue;
+            }
+            if let Some(at) = e.let_go {
+                if now.saturating_sub(at) > self.double_ms {
+                    // No second press came. One that comes now is a first press again.
+                    short(&mut out, now);
+                    if held.contains(&e.code) {
+                        (e.let_go, e.pressed_at) = (None, now);
+                        keep.push(e);
+                    }
+                } else {
+                    if held.contains(&e.code) {
+                        (e.second, e.pressed_at) = (true, now);
+                        out.held.extend(e.targets.iter().filter(|t| t.double).cloned());
+                    }
+                    keep.push(e);
+                }
+                continue;
+            }
+            if held.contains(&e.code) {
                 if !e.entered_hold && now.saturating_sub(e.pressed_at) >= hold_ms {
                     e.entered_hold = true;
                 }
@@ -111,15 +159,12 @@ impl TapHold {
                     }
                 }
                 keep.push(e);
-            } else if !e.entered_hold && still_same_mode {
-                for t in &e.targets {
-                    if t.short {
-                        let (from, to) = match t.window {
-                            (0, 0) => (0, tap_ms),
-                            (a, b) => (u64::from(a), u64::from(b)),
-                        };
-                        out.fired.push((t.clone(), now + from, now + to));
-                    }
+            } else if !e.entered_hold {
+                if e.targets.iter().any(|t| t.double) {
+                    e.let_go = Some(now);
+                    keep.push(e);
+                } else {
+                    short(&mut out, now);
                 }
             }
         }
@@ -195,6 +240,54 @@ mod tests {
         // Release at t=950: stops holding, does NOT fire short: targets.
         let s5 = th.step(950, cfg.hold_ms, cfg.tap_ms, true, &[], |c| c == e, |c| cfg.lookup(&chain, c));
         assert!(s5.held.is_empty() && s5.fired.is_empty());
+    }
+
+    /// Runs `keys` (down from / to, ms) at 10 ms a frame until `end`: when F21 (short), F22 (hold)
+    /// and F25 (double) were on, as (first, last) ms.
+    fn run(presses: &[(u64, u64)], end: u64) -> [Option<(u64, u64)>; 3] {
+        let (cfg, notes) = Config::parse("[options]\ntap_ms = 100\nhold_ms = 200\ndouble_ms = 250\n[foot]\nX = short:key:F21 hold:key:F22 double:key:F25\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let (chain, x) = (cfg.chain("foot", false), key_code("X").unwrap());
+        let mut th = TapHold { double_ms: cfg.double_ms, ..Default::default() };
+        let mut on = [None; 3];
+        let mut taps: Vec<(Target, u64, u64)> = Vec::new();
+        let mut was = false;
+        for now in (0..end).step_by(10) {
+            let down = presses.iter().any(|&(a, b)| (a..b).contains(&now));
+            let held = if down { &[x][..] } else { &[] };
+            let s = th.step(now, cfg.hold_ms, cfg.tap_ms, true, held, |_| was, |c| cfg.lookup(&chain, c));
+            was = down;
+            taps.extend(s.fired);
+            let tapped = taps.iter().filter(|t| (t.1..t.2).contains(&now)).map(|t| &t.0);
+            for t in s.held.iter().chain(tapped) {
+                let i = ["F21", "F22", "F25"].iter().position(|k| t.what == What::Key(key_code(k).unwrap())).unwrap();
+                on[i] = Some((on[i].map_or(now, |(a, _)| a), now));
+            }
+        }
+        on
+    }
+
+    #[test]
+    fn one_press_two_presses_and_a_hold() {
+        // One press: its short: once no second one can come.
+        assert_eq!(run(&[(0, 60)], 1000), [Some((320, 410)), None, None]);
+        // Two: only the double:, as long as the second press lasts.
+        assert_eq!(run(&[(0, 60), (200, 600)], 1000), [None, None, Some((200, 590))]);
+        // The second let go at once is still tap_ms long.
+        assert_eq!(run(&[(0, 60), (200, 210)], 1000), [None, None, Some((200, 290))]);
+        // Held: the hold:, and letting go isn't a first press.
+        assert_eq!(run(&[(0, 500), (560, 600)], 1000), [Some((860, 950)), Some((200, 490)), None]);
+        // Too slow for a double: two single ones.
+        assert_eq!(run(&[(0, 60), (400, 460)], 1000), [Some((320, 810)), None, None]);
+    }
+
+    #[test]
+    fn a_key_without_double_doesnt_wait() {
+        let cfg = foot_cfg();
+        let (chain, e) = (cfg.chain("foot", false), key_code("E").unwrap());
+        let mut th = TapHold { double_ms: 250, ..Default::default() };
+        th.step(0, 220, 120, true, &[e], |_| false, |c| cfg.lookup(&chain, c));
+        assert_eq!(th.step(50, 220, 120, true, &[], |_| true, |c| cfg.lookup(&chain, c)).fired.len(), 2);
     }
 
     #[test]

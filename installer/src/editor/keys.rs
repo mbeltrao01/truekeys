@@ -1,5 +1,5 @@
 //! Key names exactly as the game's parser accepts them (`key_code` / `KEYS` in
-//! crates/controls/src/config.rs): A-Z, 0-9, F1-F24 and the names below, any case.
+//! crates/controls/src/config.rs): A-Z, 0-9, F1-F32 and the names below, any case.
 //!
 //! Ported from ClearW0lf's truekeys editor (GPL-3.0-or-later, used here under GPL-3.0).
 
@@ -17,7 +17,7 @@ pub fn all_keys() -> &'static [String] {
     static ALL: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let mut v: Vec<String> = ('A'..='Z').chain('0'..='9').map(String::from).collect();
-        v.extend((1..=24).map(|n| format!("F{n}")));
+        v.extend((1..=32).map(|n| format!("F{n}")));
         v.extend(NAMED.iter().map(|s| s.to_string()));
         v
     })
@@ -32,7 +32,7 @@ pub fn canon_key(name: &str) -> Option<String> {
     if let Some(d) = n.strip_prefix(['F', 'f']) {
         if !d.is_empty() && d.len() <= 2 && d.bytes().all(|c| c.is_ascii_digit()) {
             let v: u32 = d.parse().ok()?;
-            return (1..=24).contains(&v).then(|| format!("F{v}"));
+            return (1..=32).contains(&v).then(|| format!("F{v}"));
         }
     }
     if n.eq_ignore_ascii_case("escape") {
@@ -53,9 +53,9 @@ pub fn is_mouse_key(k: &str) -> bool {
     matches!(k, "Mouse1" | "Mouse2" | "Mouse3" | "Mouse4" | "Mouse5" | "WheelUp" | "WheelDown")
 }
 
-/// F13-F24 aren't on keyboards: truekeys uses them as internal [native] slots.
+/// F13-F32 aren't on keyboards: truekeys uses them as internal [native] slots.
 pub fn is_internal_key(k: &str) -> bool {
-    k.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (13..=24).contains(&n))
+    k.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (13..=32).contains(&n))
 }
 
 /// A readable name for a key.
@@ -224,12 +224,12 @@ mod tests {
         assert_eq!(canon_key("lshift").as_deref(), Some("LShift"));
         assert_eq!(canon_key("f7").as_deref(), Some("F7"));
         assert_eq!(canon_key("q").as_deref(), Some("Q"));
-        assert_eq!(canon_key("F25"), None);
+        assert_eq!(canon_key("F33"), None);
         assert_eq!(canon_key("F0"), None);
         assert_eq!(canon_key("Win"), None);
         assert!(is_internal_key("F22") && !is_internal_key("F12"));
         assert_eq!(key_label("Num5"), "Num 5");
-        assert_eq!(all_keys().len(), 26 + 10 + 24 + NAMED.len());
+        assert_eq!(all_keys().len(), 26 + 10 + 32 + NAMED.len());
         assert!(all_keys().iter().all(|k| canon_key(k).as_deref() == Some(k.as_str())));
     }
 }

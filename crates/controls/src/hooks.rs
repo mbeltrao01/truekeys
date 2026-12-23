@@ -324,10 +324,15 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
         return out.cast::<Row>().cast_const();
     }
     let pressure = pressure_for(state as usize);
+    // The fly's height (fly.rs): only what the mod sends, not the key the game has on it.
+    let muted = crate::fly::muted(state as usize);
     let Some(slot) = find_slot(state as usize) else {
         // A pressure action the mod doesn't drive (a native key): its values scaled, the rest
         // (history included) as the game has it.
-        let Some((m, p)) = pressure else { return original };
+        if pressure.is_none() && !muted {
+            return original;
+        }
+        let (m, p) = if muted { (0.0, 0.0) } else { pressure.unwrap_or((1.0, 1.0)) };
         let mut copy = original.read_unaligned();
         copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
         copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
@@ -345,7 +350,7 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
     let mut copy = original.read_unaligned();
     // The game's own values of a pressure action at the meter's level (the mod's `*level` values
     // have it already).
-    if let Some((m, p)) = pressure {
+    if let Some((m, p)) = if muted { Some((0.0, 0.0)) } else { pressure } {
         copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
         copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
     }
@@ -392,7 +397,7 @@ unsafe extern "system" fn digital_press(action: *const u8) -> bool {
     }
     let base = BASE.load(Ordering::Relaxed);
     let native: unsafe extern "system" fn(*const u8) -> bool = core::mem::transmute(base + DIGITAL_PRESS as usize);
-    if native(action) {
+    if native(action) && !(!action.is_null() && crate::fly::muted(action as usize + 0xD0)) {
         if !action.is_null() {
             learn::hit(action as usize + 0xD0);
             // A pressure action with the meter at (about) zero: let go, so raising the meter again
@@ -446,6 +451,7 @@ pub mod learn {
     pub const ARCADE_READS: u32 = 1024;
     pub const BINOCULAR_READS: u32 = 256;
     pub const GRATE_READS: u32 = 512;
+    pub const FLY_READS: u32 = 2048;
 
     pub fn set_tracking(mask: u32, enabled: bool) {
         let current = READ_TRACKING.load(Ordering::Relaxed) & mask != 0;
@@ -475,7 +481,7 @@ pub mod learn {
             let grate = tracking & GRATE_READS != 0 && crate::grate::watches(id);
             let arcade = tracking & ARCADE_READS != 0 && crate::arcade::watches_action(id);
             let phone = tracking & PHONE_READS != 0 && crate::phone_scroll::watches_action(id);
-            if grate || arcade || phone || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
+            if grate || arcade || phone || binoculars || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::fly::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
                 READ[id].store(frame(), Ordering::Relaxed);
             }
         }

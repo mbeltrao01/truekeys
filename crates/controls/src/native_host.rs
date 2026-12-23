@@ -25,14 +25,14 @@ pub fn mouse_key(code: u32) -> bool {
 /// Returns the virtual-key codes that were missing from `table` and must be forwarded into the
 /// game's input queue (`push_key`) so `[native]` and hidden bindings receive them too.
 ///
-/// Mouse buttons (`< 8`) and spare keys (`F13-F24`, `0x7C..=0x87`) are skipped.
+/// Mouse buttons (`< 8`) and spare keys (`F13-F32`) are skipped.
 pub fn merge_native_keys(table: &mut [u8; 256], focused: bool, mut key_down: impl FnMut(u8) -> bool) -> Vec<u16> {
     let mut forwarded = Vec::new();
     if !focused {
         return forwarded;
     }
     for vk in 8u8..=255 {
-        if (0x7C..=0x87).contains(&vk) {
+        if crate::config::is_spare(u16::from(vk)) {
             continue;
         }
         if table[usize::from(vk)] & 0x80 == 0 && key_down(vk) {
@@ -120,7 +120,7 @@ mod tests {
         // A key already delivered by GameInput is kept in the table and not re-forwarded.
         table[0x20] = 0x80;
         let forwarded = merge_native_keys(&mut table, true, |vk| {
-            matches!(vk, 0x01 | 0x02 | 0x20 | 0x57 | 0x5A | 0xA0 | 0x7C | 0x87 | 0xDE)
+            matches!(vk, 0x01 | 0x02 | 0x20 | 0x57 | 0x5A | 0xA0 | 0x7C | 0x87 | 0x8F | 0xDE)
         });
         assert_eq!(forwarded, alloc::vec![0x57, 0x5A, 0xA0, 0xDE]);
         assert_eq!(table[0x01], 0);
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(table[0xA0], 0x80);
         assert_eq!(table[0xDE], 0x80);
         assert_eq!(table[0x7C], 0);
-        assert_eq!(table[0x87], 0);
+        assert_eq!((table[0x87], table[0x8F]), (0, 0));
     }
 
     #[test]

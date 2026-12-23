@@ -175,11 +175,9 @@ pub fn get_option(model: &Model, section: &str, key: &str) -> Option<String> {
 
 // ---------- native words ----------
 
-/// Moves the given actions from one key's [native] lines to another key. A line that loses all its
-/// words just changes key (its comment and place stay); otherwise the words leave it and a new line
-/// for the new key follows it. If nothing is left on the old key, `key:OLD` aliases follow.
-/// Returns the document, notes and how many words moved.
-pub fn move_native_words(doc: &Doc, from: &str, to: &str, words: &[String]) -> Result<(Doc, Vec<String>, usize), String> {
+/// Moves [native] actions from one key to another and nothing else: `key:` aliases of `from` stay.
+/// The new text and how many actions moved.
+pub fn move_words_only(doc: &Doc, from: &str, to: &str, words: &[String]) -> Result<(Doc, usize), String> {
     let set: BTreeSet<String> = words.iter().map(|w| w.to_ascii_uppercase()).collect();
     let has = |w: &String| norm(w).is_some_and(|n| set.contains(&n));
     let m = Model::build(doc);
@@ -187,7 +185,6 @@ pub fn move_native_words(doc: &Doc, from: &str, to: &str, words: &[String]) -> R
     lines.sort_by_key(|n| std::cmp::Reverse(n.idx));
     let mut d = doc.clone();
     let mut moved = 0;
-    let mut notes = Vec::new();
     for n in lines {
         let take: Vec<&String> = n.words.iter().filter(|w| has(w)).collect();
         let keep: Vec<&String> = n.words.iter().filter(|w| !has(w)).collect();
@@ -199,6 +196,16 @@ pub fn move_native_words(doc: &Doc, from: &str, to: &str, words: &[String]) -> R
             d.insert_lines(n.idx + 1, &[format_bind(to, &join(&take))]);
         }
     }
+    Ok((d, moved))
+}
+
+/// Moves the given actions from one key's [native] lines to another key. A line that loses all its
+/// words just changes key (its comment and place stay); otherwise the words leave it and a new line
+/// for the new key follows it. If nothing is left on the old key, `key:OLD` aliases follow.
+/// Returns the document, notes and how many words moved.
+pub fn move_native_words(doc: &Doc, from: &str, to: &str, words: &[String]) -> Result<(Doc, Vec<String>, usize), String> {
+    let (mut d, moved) = move_words_only(doc, from, to, words)?;
+    let mut notes = Vec::new();
     if moved > 0 {
         let after = Model::build(&d);
         // generated lines are only the button's other actions: aliases follow its main function

@@ -8,7 +8,7 @@
 use super::doc::Doc;
 use super::keys::key_eq;
 use super::model::{warnings, Model, WarnKind};
-use super::ops::{move_native_words, remove_bind, set_bind, set_option, unbind};
+use super::ops::{move_native_words, move_words_only, remove_bind, set_bind, set_option, unbind};
 
 pub struct Preset {
     pub id: &'static str,
@@ -25,6 +25,12 @@ pub static PRESETS: &[Preset] = &[
         label: "GTA V / FPS style",
         description: "L Alt switches character, Mouse 4 is the pressure meter, middle mouse pings, motorbike lean on L Shift / L Ctrl, and aircraft fly on W S (pitch), A D (roll), Q E (yaw), L Shift / L Ctrl (throttle), J (vertical flight mode) and K (radio menu).",
         caution: Some("Built from the file's own documentation and checked for what it writes, but not tried in the game yet: try it and adjust."),
+    },
+    Preset {
+        id: "near",
+        label: "Close to WASD (RDR2 / GTA 5)",
+        description: "No arrows or numpad in play. L Alt held switches character, tapped uses the quick item. Middle mouse is the phone. V: camera, held weapon special / scope. X: holster, held drops the weapon. B: ping, held the second option. L Ctrl twice (held the second time) rests. In vehicles H held is the roof, 1 / 3 the indicators, L Shift / L Ctrl lean, Caps Lock sprints on a bicycle. Aircraft fly on the mouse; hold L Ctrl to look around. Mouse 4 is the pressure meter. Everything else is as truekeys ships it.",
+        caution: Some("Not tried in the game yet. It uses the spare keys F25 to F32, which are new: if one of these keys does nothing, go back to the default and report it."),
     },
     Preset {
         id: "no_numpad",
@@ -93,6 +99,17 @@ impl Runner {
             }
             let (d, notes, _) = move_native_words(d, from, to, &words)?;
             Ok((d, notes))
+        });
+    }
+}
+
+impl Runner {
+    /// Moves some of a key's [native] actions; its `key:` aliases stay for the others.
+    fn split_words(&mut self, label: &str, from: &str, to: &str, words: &[&str]) {
+        let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        self.step(label, |d| match move_words_only(d, from, to, &words)? {
+            (_, 0) => Err(Skip::Missing(format!("{from} has no {} line in this file", words.join(" / ")))),
+            (d, _) => Ok((d, Vec::new())),
         });
     }
 }
@@ -217,21 +234,107 @@ fn apply_no_numpad(doc: &Doc) -> Applied {
     Applied { doc: r.doc, steps: r.steps, notes: r.notes }
 }
 
+/// Everything reached for in play within reach of W A S D and the mouse, as RDR2 and GTA 5 have it on
+/// PC. A function that shares a key by the length of the press sits on a spare key (F25-F32) and the
+/// key presses that: what a key does in [native] goes out at once, whatever [foot] says.
+fn apply_near(doc: &Doc) -> Applied {
+    let mut r = Runner { doc: doc.clone(), steps: Vec::new(), notes: Vec::new() };
+    let set = |r: &mut Runner, label: &str, sec: &'static str, key: &str, words: &str| {
+        r.step(label, |d| {
+            need_section(d, sec)?;
+            Ok(set_bind(d, sec, key, words)?)
+        });
+    };
+    r.step("Pressure meter on Mouse 4", |d| {
+        // Off, or on a key of the player's own: it isn't in the way.
+        if !Model::build(d).option("pressure_key").is_some_and(|k| key_eq(k, "LAlt")) {
+            return Ok((d.clone(), Vec::new()));
+        }
+        Ok(set_option(d, "options", "pressure_key", "Mouse4")?)
+    });
+    // A player's own lines that pressed what moves away here would hide the new ones.
+    for (key, old) in [("LAlt", "key:right"), ("Mouse3", "key:n")] {
+        r.step(&format!("Older {key} lines"), |d| {
+            let mut out = d.clone();
+            for sec in ["common", "foot", "vehicle"] {
+                let hides = |d: &Doc| Model::build(d).section(sec).is_some_and(|s| s.binds.iter().any(|b| b.key == key && b.words.iter().any(|w| w.eq_ignore_ascii_case(old))));
+                if hides(&out) {
+                    out = remove_bind(&out, sec, key)?.0;
+                }
+            }
+            Ok((out, Vec::new()))
+        });
+    }
+    r.split_words("Character menu, quick item, fire mode off the right arrow", "Right", "F25", &[
+        "SHOW_SWITCH_CHARACTER", "TAG_TARGET", "QUICK_USE_ITEM", "SWITCH_FIRING_MODE", "WEAPON_SPECIAL_TWO", "OPEN_POCKET_MENU", "OPEN_PHOTO_MODE", "SPORTS_DETAIL_SIGHT_ALT_POS", "ACTIVITY_SHOW_SCOREBOARD",
+    ]);
+    r.split_words("Character switch off Q", "Q", "F26", &["SWITCH_CHARACTER"]);
+    set(&mut r, "L Alt: those; held, switches character", "common", "LAlt", "key:F25 hold:key:F26");
+    r.split_words("Phone on the middle mouse button", "N", "Mouse3", &["PHONE"]);
+    r.split_words("Answering it too", "Up", "Mouse3", &["PHONE_RESPOND", "PHONE_CAMERA_TAP"]);
+    r.step("Look behind stays on C only", |d| {
+        let look = effective_words(d, "foot", "Mouse3").is_some_and(|w| w.join(" ").eq_ignore_ascii_case("key:C"));
+        if !look {
+            return Err(Skip::Missing("no \"Mouse3 = key:C\" line in [foot]".into()));
+        }
+        Ok(remove_bind(d, "foot", "Mouse3")?)
+    });
+    r.split_words("Scope and weapon special off the up arrow", "Up", "F27", &["TOGGLE_WEAPON_SCOPE", "WEAPON_SPECIAL", "SPORTS_DETAIL_SIGHT"]);
+    set(&mut r, "V on foot: camera; held, weapon special", "foot", "V", "short:key:F20 hold:key:F27");
+    set(&mut r, "V aiming: down the sight; held, scope", "aim", "V", "short:key:F19 hold:key:F27");
+    r.split_words("Drop weapon off the down arrow", "Down", "F28", &["DROP_WEAPON"]);
+    set(&mut r, "X: holster; held, drops the weapon", "foot", "X", "short:key:Tab hold:key:F28");
+    r.split_words("Second option, other hand, player menu off the left arrow", "Left", "F29", &[
+        "CONTEXT_SECONDARY", "ITEM_HAND_SWAP", "PLAYER_MENU", "QUICK_USE_ITEM_ALT", "WEAPON_SPECIAL_THREE", "WEAPON_HOMING_NEW_TARGET", "SCOPED_DETONATE",
+    ]);
+    r.split_words("Ping by the length of the press", "B", "F30", &["PING"]);
+    set(&mut r, "B: ping", "common", "B", "key:F30");
+    set(&mut r, "B on foot: ping; held, second option", "foot", "B", "short:key:F30 hold:key:F29");
+    r.split_words("Rest off Backspace", "Backspace", "F31", &["DYNAMIC_REST_SCENARIO"]);
+    set(&mut r, "L Ctrl twice, held: rest", "foot", "LCtrl", "double:key:F31");
+    r.split_words("Roof and hook off the right arrow", "Right", "F32", &["VEH_ROOF", "VEH_GRAPPLING_HOOK", "VEH_TOGGLE_HOOK_ATTACH", "VEH_TRAIN_DECOUPLE"]);
+    r.step("H in a vehicle: lights; held, roof", |d| {
+        let mut words = effective_words(d, "vehicle", "H").unwrap_or_else(|| vec!["key:H".into()]);
+        words.retain(|w| !w.starts_with("hold:"));
+        words.push("hold:key:F32".into());
+        Ok(set_bind(d, "vehicle", "H", &words.join(" "))?)
+    });
+    r.split_words("Indicator left on 1", "Left", "1", &["VEH_INDICATOR_LEFT"]);
+    r.split_words("Indicator right on 3", "Right", "3", &["VEH_INDICATOR_RIGHT"]);
+    r.split_words("Previous aircraft target on 1", "Num7", "1", &["VEH_FLY_SELECT_TARGET_LEFT"]);
+    r.split_words("Next aircraft target on 3", "Num9", "3", &["VEH_FLY_SELECT_TARGET_RIGHT"]);
+    r.split_words("Bicycle sprint on Caps Lock", "LShift", "CapsLock", &["VEH_PUSHBIKE_SPRINT_ALT"]);
+    for sec in ["vehicle", "car"] {
+        for (from, to) in [("Num8", "LShift"), ("Num5", "LCtrl")] {
+            r.step(&format!("[{sec}] {from} on {to}"), |d| move_bind(d, sec, from, to));
+        }
+    }
+    for (option, label) in [("plane_steer", "Planes on the mouse"), ("heli_steer", "Helicopters on the mouse")] {
+        r.step(label, |d| Ok(set_option(d, "mouse", option, "on")?));
+    }
+    r.step("Look around in an aircraft: hold L Ctrl", |d| Ok(set_option(d, "options", "plane_look_key", "LCtrl")?));
+    Applied { doc: r.doc, steps: r.steps, notes: r.notes }
+}
+
 fn apply_hold_sprint(doc: &Doc) -> Applied {
     let mut r = Runner { doc: doc.clone(), steps: Vec::new(), notes: Vec::new() };
     let sprint = |d: &Doc| Model::build(d).native.iter().find(|n| n.words.iter().any(|w| w.eq_ignore_ascii_case("SPRINT"))).map(|n| n.key.clone());
     let Some(key) = sprint(doc) else {
         return Applied { doc: r.doc, steps: r.steps, notes: vec!["Hold to sprint: skipped (no SPRINT line in this file)".into()] };
     };
-    if key_eq(&key, "F24") {
+    if super::keys::is_internal_key(&key) {
         return Applied { doc: r.doc, steps: r.steps, notes: vec!["Hold to sprint: skipped (already set up)".into()] };
     }
     let words = effective_words(doc, "foot", &key).filter(|w| !w.is_empty());
     if let Some(words) = words {
         return Applied { doc: r.doc, steps: r.steps, notes: vec![format!("Hold to sprint: skipped ({key} also does {} on foot)", words.join(" "))] };
     }
-    r.move_words("Sprint on a spare key (F24)", &key, "F24", &["SPRINT"]);
-    r.step(&format!("{key} taps it while held"), |d| Ok(set_bind(d, "foot", &key, "repeat(70-90):key:F24")?));
+    // F24 is the last choice: the plug-in uses it for the grate in chapter 5 when it is free.
+    let model = Model::build(doc);
+    let used = |k: &str| model.native.iter().any(|n| key_eq(&n.key, k)) || model.sections.iter().any(|s| s.binds.iter().any(|b| b.words.iter().any(|w| super::model::alias_target(w).as_deref() == Some(k))));
+    let slot = (25..=32).rev().map(|n| format!("F{n}")).find(|k| !used(k)).unwrap_or("F24".into());
+    r.move_words(&format!("Sprint on a spare key ({slot})"), &key, &slot, &["SPRINT"]);
+    r.step(&format!("{key} taps it while held"), |d| Ok(set_bind(d, "foot", &key, &format!("repeat(70-90):key:{slot}"))?));
     Applied { doc: r.doc, steps: r.steps, notes: r.notes }
 }
 
@@ -240,6 +343,7 @@ pub fn apply(id: &str, doc: &Doc, default: &Doc) -> Result<Applied, String> {
     match id {
         "default" => Ok(Applied { doc: default.clone(), steps: vec!["Loaded the upstream default".into()], notes: Vec::new() }),
         "gta" => Ok(apply_gta(doc)),
+        "near" => Ok(apply_near(doc)),
         "no_numpad" => Ok(apply_no_numpad(doc)),
         "hold_sprint" => Ok(apply_hold_sprint(doc)),
         _ => Err(format!("no preset {id}")),
@@ -277,12 +381,56 @@ mod tests {
     }
 
     #[test]
+    fn near_preset_moves_everything_once() {
+        let a = applied("near");
+        let (was, m) = (Model::build(&Doc::parse(crate::editor::default_ini())), Model::build(&a.doc));
+        // No action is lost, and none is on two keys that had one.
+        let native = |m: &Model| {
+            let mut v: Vec<String> = m.native.iter().flat_map(|n| n.words.iter().cloned()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(native(&was), native(&m));
+        // Every spare key that does something is pressed by a key a player has.
+        for n in m.native.iter().filter(|n| (25..=32).any(|i| n.key == format!("F{i}"))) {
+            let by = m.sections.iter().any(|s| s.binds.iter().any(|b| b.words.iter().any(|w| crate::editor::model::alias_target(w).as_ref() == Some(&n.key))));
+            assert!(by, "{}", n.key);
+        }
+        let words = |s: &str, k: &str| effective_words(&a.doc, s, k).unwrap_or_default().join(" ");
+        assert_eq!((words("foot", "LAlt").as_str(), words("car", "LAlt").as_str()), ("key:F25 hold:key:F26", "key:F25 hold:key:F26"));
+        assert_eq!(words("foot", "LCtrl"), "double:key:F31");
+        assert_eq!((words("motorbike", "LShift").as_str(), words("heli", "LShift").as_str()), ("pad:LS_UP", ""), "only what leaned leans");
+        let pads = |t: &str| t.matches("pad:").count();
+        assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));
+        assert_eq!(apply("near", &a.doc, &a.doc).unwrap().doc.text(), a.doc.text(), "a second time changes nothing");
+        // With the sprint preset on top they don't take each other's spare key.
+        let both = apply("hold_sprint", &a.doc, &a.doc).unwrap();
+        assert_eq!(effective_words(&both.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F24"]);
+    }
+
+    #[test]
+    fn near_preset_on_a_changed_file() {
+        let mut d = Doc::parse(crate::editor::default_ini());
+        d = set_option(&d, "options", "pressure_key", "").unwrap().0;
+        for (sec, key, words) in [("foot", "LAlt", "key:Right hold:SWITCH_CHARACTER"), ("vehicle", "LAlt", "key:Right hold:SWITCH_CHARACTER"), ("common", "Mouse3", "key:N"), ("bicycle", "LAlt", "JUMP")] {
+            d = set_bind(&d, sec, key, words).unwrap().0;
+        }
+        let a = apply("near", &d, &d).unwrap();
+        assert_eq!(Model::build(&a.doc).option("pressure_key").unwrap_or(""), "", "off stays off");
+        for sec in ["foot", "car"] {
+            assert_eq!(effective_words(&a.doc, sec, "LAlt").unwrap(), ["key:F25", "hold:key:F26"], "{sec}");
+            assert!(effective_words(&a.doc, sec, "Mouse3").is_none(), "{sec}: the phone is native");
+        }
+        assert_eq!(effective_words(&a.doc, "bicycle", "LAlt").unwrap(), ["JUMP"], "another use is the player's");
+    }
+
+    #[test]
     fn hold_sprint_preset() {
         let a = applied("hold_sprint");
-        assert_eq!(effective_words(&a.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F24"]);
+        assert_eq!(effective_words(&a.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F32"]);
         let m = Model::build(&a.doc);
         let on: Vec<&str> = m.native.iter().filter(|n| n.words.iter().any(|w| w == "SPRINT")).map(|n| n.key.as_str()).collect();
-        assert_eq!(on, ["F24"]);
+        assert_eq!(on, ["F32"]);
         let again = apply("hold_sprint", &a.doc, &a.doc).unwrap();
         assert_eq!(again.doc.text(), a.doc.text());
     }

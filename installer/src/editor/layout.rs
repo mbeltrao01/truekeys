@@ -114,8 +114,8 @@ mod tests {
                 }
             }
         }
-        // every key the parser knows is somewhere on the board, except F13-F24 (internal)
-        assert_eq!(bindable_caps + MOUSE.len(), super::super::keys::all_keys().len() - 12);
+        // every key the parser knows is somewhere on the board, except F13-F32 (internal)
+        assert_eq!(bindable_caps + MOUSE.len(), super::super::keys::all_keys().len() - 20);
         assert!(!bindable("NumEnter") && !bindable("LWin") && !bindable("PrtSc"));
     }
 }

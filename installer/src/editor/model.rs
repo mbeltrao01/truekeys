@@ -49,6 +49,7 @@ pub static STATES: &[State] = &[
     st("lockpick", "Lockpicking", "On foot", &["foot"], &["lockpick"], Some("Minigames: W A S D is the left stick and the mouse the right one."), false),
     st("pool_cue", "Pool: aiming the cue", "On foot", &["pool_cue", "foot"], &["foot"], Some("At the pool table while adjusting the cue: the mouse moves the point it hits."), false),
     st("pool_ball", "Pool: placing the ball", "On foot", &["pool_ball", "foot"], &["foot"], Some("At the pool table while placing the cue ball: W A S D move it."), false),
+    st("fly", "As a fly", "On foot", &["fly", "foot"], &["foot"], Some("In the mission that turns you into a fly: the mouse turns it, these keys are its speed and height."), false),
     st("car", "Car", "Vehicles", &["car"], &["vehicle"], None, false),
     st("motorbike", "Motorbike", "Vehicles", &["motorbike"], &["vehicle"], None, false),
     st("bicycle", "Bicycle", "Vehicles", &["bicycle"], &["vehicle", "bicycle"], None, false),
@@ -59,7 +60,7 @@ pub static STATES: &[State] = &[
     st("radio", "Radio menu", "Vehicles", &["radio"], &["wheel"], Some("While the vehicle / radio menu is open; keys not set here keep driving."), false),
     st("radio_tabs", "Radio rail", "Vehicles", &["radio_tabs", "radio"], &["wheel"], Some("In the radio menu with right mouse held: the wheel moves the left rail."), false),
     st("radio_episodes", "Radio episodes", "Vehicles", &["radio_episodes", "radio"], &["wheel"], Some("The radio's On Demand episode list."), false),
-    st("talk", "Talking", "Vehicles", &["talk", "car"], &["vehicle"], Some("While E is held in a vehicle next to someone: greet or taunt them."), false),
+    st("talk", "Talking", "Vehicles", &["talk", "car"], &["vehicle"], Some("While Y is held in a vehicle next to someone: greet or taunt them."), false),
     st("menu", "Menus", "Menus", &["menu"], &["menu"], Some("Pause menu, cutscenes, shops. These keep the usual PC extras (Esc, Backspace, right click = back)."), true),
     st("map", "Map", "Menus", &["map", "menu"], &["menu"], Some("While the world map is open; keys not set here fall through to the menus."), true),
 ];
@@ -86,11 +87,11 @@ fn section_default_class(name: &str, chain: &[String]) -> &'static str {
 // ---------- words ----------
 
 /// A word without its timing / toggle prefixes (`toggle:`, `tap:`, `tap(a-b):`, `short:`,
-/// `short(a-b):`, `hold:`, `repeat(a-b):`).
+/// `short(a-b):`, `hold:`, `double:`, `repeat(a-b):`).
 pub fn strip_timing(word: &str) -> &str {
     let mut w = word;
     loop {
-        if let Some(r) = w.strip_prefix("toggle:").or_else(|| w.strip_prefix("tap:")).or_else(|| w.strip_prefix("short:")).or_else(|| w.strip_prefix("hold:")) {
+        if let Some(r) = w.strip_prefix("toggle:").or_else(|| w.strip_prefix("tap:")).or_else(|| w.strip_prefix("short:")).or_else(|| w.strip_prefix("hold:")).or_else(|| w.strip_prefix("double:")) {
             w = r;
         } else if let Some(r) = w.strip_prefix("tap(").or_else(|| w.strip_prefix("short(")).or_else(|| w.strip_prefix("repeat(")).and_then(|r| r.split_once("):").map(|x| x.1)) {
             w = r;
@@ -125,10 +126,16 @@ const PAD: &[&str] = &[
 /// Why the game would skip this word (it skips just the word), as the parser in
 /// crates/controls/src/config.rs words it; None when it is fine.
 pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String> {
-    let combines = |w: &str| w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(");
+    let combines = |w: &str| w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:");
     if let Some(w) = word.strip_prefix("toggle:") {
         if combines(w) {
             return Some(format!("toggle: does not combine with tap:/short:/hold: ({word})"));
+        }
+        return check_word(w, groups);
+    }
+    if let Some(w) = word.strip_prefix("double:") {
+        if combines(w) || ["pad:", "weapon:", "layer:", "level:"].iter().any(|p| w.starts_with(p)) {
+            return Some(format!("double: takes plain actions and key: only ({word})"));
         }
         return check_word(w, groups);
     }
@@ -519,7 +526,7 @@ pub struct Control {
     pub generated: bool,
     /// Every word is `key:`.
     pub alias: bool,
-    /// Every word is `key:` to an internal key (F13-F24).
+    /// Every word is `key:` to an internal key (F13-F32).
     pub internal_alias: bool,
     /// A named control from the table.
     pub curated: bool,
@@ -624,7 +631,7 @@ pub fn describe_section(model: &Model, key: &str, words: &[String], state: Optio
         for t in &targets {
             let mut def = native_control_on(model, t, classes);
             if def.is_none() && is_internal_key(t) {
-                // A hidden key (F13-F24) is only a slot: say what it does, whatever kind it is.
+                // A hidden key (F13-F32) is only a slot: say what it does, whatever kind it is.
                 def = native_control_on(model, t, &["foot", "vehicle", "boat", "air", "bicycle", "menu", "wheel", "parachute", "lockpick"]);
             }
             let first_action = || {
@@ -733,6 +740,8 @@ fn timing_of(word: &str) -> String {
             ("short press".to_string(), r)
         } else if let Some(r) = w.strip_prefix("hold:") {
             ("hold".to_string(), r)
+        } else if let Some(r) = w.strip_prefix("double:") {
+            ("double press".to_string(), r)
         } else if let Some((kind, r)) = w.strip_prefix("tap(").map(|r| ("tap", r)).or_else(|| w.strip_prefix("short(").map(|r| ("short press", r))).or_else(|| w.strip_prefix("repeat(").map(|r| ("repeated", r))) {
             match r.split_once("):") {
                 Some((ms, rest)) => (format!("{kind} ({ms} ms)"), rest),
@@ -1221,10 +1230,10 @@ mod tests {
     #[test]
     fn words_are_checked_as_the_parser_does() {
         let g = default_model().groups;
-        for ok in ["repeat(70-90):key:F24", "short(0-80):key:F21", "hold:key:F22", "tap(350-470):HUD_QUICK_SELECT_STICK_UP", "toggle:layer:radio", "VEH_ACCELERATE*level", "ID_302*-0.35", "@ls_up", "weapon:9", "level:+0.05", "pad:LS_UP"] {
+        for ok in ["double:key:F32", "double:@ls_up", "repeat(70-90):key:F24", "short(0-80):key:F21", "hold:key:F22", "tap(350-470):HUD_QUICK_SELECT_STICK_UP", "toggle:layer:radio", "VEH_ACCELERATE*level", "ID_302*-0.35", "@ls_up", "weapon:9", "level:+0.05", "pad:LS_UP"] {
             assert_eq!(check_word(ok, &g), None, "{ok}");
         }
-        for bad in ["repeat(0-5):X", "repeat(5-5):tap:X", "repeat(5-5):pad:A", "toggle:tap:X", "hold:short:X", "tap(5-1):X", "@NOPE", "key:Win", "pad:ZZ", "A*x", "weapon:0", "layer:", "bad-name"] {
+        for bad in ["double:tap:X", "hold:double:X", "double:layer:a", "key:F33", "repeat(0-5):X", "repeat(5-5):tap:X", "repeat(5-5):pad:A", "toggle:tap:X", "hold:short:X", "tap(5-1):X", "@NOPE", "key:Win", "pad:ZZ", "A*x", "weapon:0", "layer:", "bad-name"] {
             assert!(check_word(bad, &g).is_some(), "{bad}");
         }
     }
