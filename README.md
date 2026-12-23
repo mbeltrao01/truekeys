@@ -30,6 +30,11 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.6
+
+- The mouse moves the view while a character is being studied (right mouse + C), as the right stick does. The
+  mouse goes there by itself; before, only `right_stick_key` (U) did it. Not tried in the game yet.
+
 ### 0.10.5
 
 - [mbeltrao01's keys](#mbeltrao01s-keys): on foot R sends the strikes as it did before 0.9, to break doors in

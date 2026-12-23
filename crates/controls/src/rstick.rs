@@ -11,7 +11,8 @@
 //! - [`Feed::Whole`]: the look actions too. For when the cameras' look update has stopped (a
 //!   camera of a script's own has the picture), in a shop's menu, and while `right_stick_key` has
 //!   it switched on: the pressure washer still runs the ordinary look update, and nothing the game
-//!   shows tells it apart (issue 97).
+//!   shows tells it apart (issue 97). Studying a character (aim + C) runs it too, but there the
+//!   game reads an action it reads nowhere else in play ([`Study`]).
 //!
 //! The mouse goes through the arcade crosshair's position shape ([`crate::arcade::Aim`]): as far
 //! as the mouse went, past the stick's dead zone, and a stop is a stop.
@@ -49,7 +50,7 @@ pub enum Feed {
 pub struct Situation {
     /// `[mouse] right_stick`.
     pub on: bool,
-    /// Switched on with `right_stick_key`.
+    /// Switched on with `right_stick_key`, or a character is being studied ([`Study`]).
     pub manual: bool,
     /// In play, and nothing else has the mouse (the weapon wheel, a minigame with a module of its
     /// own, the phone, the pressure meter...).
@@ -69,6 +70,41 @@ pub fn feed(s: Situation) -> Feed {
         Feed::Whole
     } else {
         Feed::Beside
+    }
+}
+
+/// ITEM_INSPECT_ZOOM: on foot the game reads it from the moment a character is studied until the
+/// aim is let go, and not while only aiming.
+const STUDYING: usize = 0x073;
+/// Read this long before it counts (opening a menu reads every action for a frame), and how long
+/// after the last read it is over.
+const STUDY_STEADY_MS: u64 = 150;
+const STUDY_OVER_MS: u64 = 100;
+
+pub fn watches_action(id: usize) -> bool {
+    id == STUDYING
+}
+
+/// A character is being studied. The view then turns by the look actions, not by the look input the
+/// mouse goes into (its update runs, and nothing on the screen moves).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Study {
+    since: Option<u64>,
+    seen: u64,
+}
+
+impl Study {
+    /// One frame. `foot`: in play, on foot.
+    pub fn step(&mut self, now: u64, foot: bool, read: impl Fn(usize) -> bool) -> bool {
+        if !foot {
+            self.since = None;
+        } else if read(STUDYING) {
+            self.seen = now;
+            self.since.get_or_insert(now);
+        } else if now.saturating_sub(self.seen) >= STUDY_OVER_MS {
+            self.since = None;
+        }
+        self.since.is_some_and(|t| self.seen.saturating_sub(t) >= STUDY_STEADY_MS)
     }
 }
 
@@ -146,6 +182,21 @@ mod tests {
         assert_eq!(feed(Situation { free: false, manual: true, idle: true, ..play }), Feed::None);
         assert_eq!(feed(Situation { on: false, idle: true, shop: true, ..play }), Feed::None);
         assert_eq!(feed(Situation { on: false, manual: true, ..play }), Feed::Whole);
+    }
+
+    #[test]
+    fn studying_a_character_is_told_by_the_reads() {
+        assert_eq!(name(STUDYING), "ITEM_INSPECT_ZOOM");
+        let (yes, no) = (|id| id == STUDYING, |_: usize| false);
+        let mut s = Study::default();
+        assert!(!s.step(1000, true, no), "aiming only");
+        // Every action read for a moment: not that.
+        assert!(!s.step(1010, true, yes) && !s.step(1090, true, yes) && !s.step(1200, true, no) && !s.step(1400, true, yes));
+        assert!(!s.step(1500, true, yes) && s.step(1400 + STUDY_STEADY_MS, true, yes));
+        assert!(s.step(1600, true, no), "a frame without a read");
+        assert!(!s.step(1550 + STUDY_OVER_MS, true, no), "let go");
+        assert!(!s.step(2000, true, yes) && s.step(2200, true, yes) && !s.step(2210, false, yes), "a menu");
+        assert!(!s.step(2220, true, yes), "starts over");
     }
 
     fn settled(feed: Feed, d: (i32, i32), invert: bool) -> Vec<(usize, f32)> {

@@ -600,6 +600,9 @@ mod game {
         right_stick_down: bool,
         right_stick_ms: u64,
         right_stick_feed: crate::rstick::Feed,
+        /// A character is being studied (aim + C): the mouse is the right stick meanwhile.
+        study_watch: crate::rstick::Study,
+        study: bool,
         /// A menu's page scrolled by the wheel (`[mouse] menu_scroll`).
         menu_scroll: crate::phone_scroll::PhoneScroll,
         menu_scrolling: bool,
@@ -2656,6 +2659,13 @@ mod game {
                 }
             }
         }
+        // Studying a character (aim + C): the same by itself, until the aim is let go.
+        let can_study = state == "foot" && world && !phone_here && k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off;
+        hooks::learn::set_tracking(hooks::learn::STUDY_READS, can_study);
+        let study = k.study_watch.step(now, can_study, |id| hooks::learn::read_within(id, 3));
+        if core::mem::replace(&mut k.study, study) != study {
+            k.log.line(if study { "STUDY a character is being studied: the mouse is the right stick" } else { "STUDY over" });
+        }
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
         let car_shop = state == "car" && (shop_tabs || shop_accept);
         let binding_state = if car_shop || photo { "foot" } else { state };
@@ -3393,7 +3403,7 @@ mod game {
                 *values.entry(id).or_insert(0.0) += v;
             }
             k.cam_pending = None;
-        } else if k.right_stick_on && live && !wheel_now {
+        } else if (k.right_stick_on || k.study) && live && !wheel_now {
             // Switched to the right stick (rstick.rs, below): the camera stays.
             camera::NATIVE_ON.store(false, Ordering::Release);
             let _ = camera::take();
@@ -3500,12 +3510,12 @@ mod game {
             && sys::now_us().saturating_sub(camera::LOOK_SEEN_US.load(Ordering::Relaxed)) > crate::rstick::IDLE_US;
         let stick_feed = crate::rstick::feed(crate::rstick::Situation {
             on: k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off,
-            manual: k.right_stick_on,
+            manual: k.right_stick_on || k.study,
             free: live && world && !wheel_now && !pressure_down && !minigame && !arcade && !cable && !drone && !pool_shot && !plane && !k.fly_look
                 && !phone_here && !k.picker_open && !k.fishing_active,
             idle: look_idle,
             shop: shop_accept,
-            looks: k.cfg.mouse.camera == CameraMode::Look && !k.right_stick_on && !menu_blocks_look,
+            looks: k.cfg.mouse.camera == CameraMode::Look && !k.right_stick_on && !k.study && !menu_blocks_look,
         });
         if stick_feed != k.right_stick_feed {
             k.right_stick_feed = stick_feed;
@@ -4451,6 +4461,8 @@ mod game {
                 right_stick_down: false,
                 right_stick_ms: 0,
                 right_stick_feed: Default::default(),
+                study_watch: Default::default(),
+                study: false,
                 menu_scroll: Default::default(),
                 menu_scrolling: false,
                 fly_watch: Default::default(),
