@@ -101,10 +101,11 @@ jobs:
           cp artifacts/installer-windows/truekeys.exe installer/target/x86_64-pc-windows-msvc/release/
           cp artifacts/installer-linux/truekeys installer/target/x86_64-unknown-linux-gnu/release/
           touch installer/target/x86_64-pc-windows-msvc/release/truekeys.exe
-          python3 tools/package_release.py | tee notes.md
+          # The notes for this version (docs/releases), then the SHA-256s.
+          python3 tools/package_release.py > sums.md
+          cat "docs/releases/${GITHUB_REF_NAME#v}.md" sums.md | tee notes.md
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: out/release/*
           body_path: notes.md
-          generate_release_notes: true

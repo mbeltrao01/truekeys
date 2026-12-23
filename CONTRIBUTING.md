@@ -1,5 +1,7 @@
 # Contributing to truekeys
 
+**English** · [Português (Brasil)](CONTRIBUTING.pt-BR.md)
+
 truekeys exists so that the keyboard and mouse drive the game **natively**: each key sends the game's
 own control actions, the way a PC game reads its keyboard. Two rules follow from that. A pull request
 that breaks either one won't be merged, however well it works in game.

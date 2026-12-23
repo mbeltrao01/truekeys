@@ -2,6 +2,8 @@
   <img src="docs/img/truekeys-banner.svg" alt="truekeys" width="560">
 </p>
 
+<p align="center"><b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/banner-dark.gif">
@@ -19,6 +21,10 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 > [mbeltrao01](https://github.com/mbeltrao01). truekeys was made by **FiveNine** and its
 > contributors; this fork brings together fixes that were waiting there. See
 > [Credits](#credits) and [what's different](#whats-different-in-this-fork).
+
+> **Still in progress.** Some adjustments are probably still needed: part of the changes have only been
+> through automated tests, not the game. Everyone is free to contribute fixes, tests or translations.
+> See [Contributing](#contributing).
 
 ## What's different in this fork
 
@@ -744,6 +750,11 @@ patches/          larp-amd changes only the older patched exe needs
 ```
 
 ## Contributing
+
+Some adjustments are probably still needed, and all help is welcome: fixes, tests in the game,
+translations, documentation. Fork this repository, change what you like and open a
+[pull request](https://github.com/mbeltrao01/truekeys/pulls), in English or Portuguese. You are also
+free to carry the project on in a fork of your own, under its license.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: native keyboard & mouse only (never controller
 input), and one key per function. AI agents: [AGENTS.md](AGENTS.md).
