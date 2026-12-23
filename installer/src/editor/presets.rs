@@ -26,6 +26,18 @@ pub static PRESETS: &[Preset] = &[
         description: "L Alt switches character, Mouse 4 is the pressure meter, middle mouse pings, motorbike lean on L Shift / L Ctrl, and aircraft fly on W S (pitch), A D (roll), Q E (yaw), L Shift / L Ctrl (throttle), J (vertical flight mode) and K (radio menu).",
         caution: Some("Built from the file's own documentation and checked for what it writes, but not tried in the game yet: try it and adjust."),
     },
+    Preset {
+        id: "no_numpad",
+        label: "Keyboard without a numpad",
+        description: "Everything on the numpad goes to I J K L: helicopters pitch on I / K and roll on J / L, planes pitch on I / K with the rudder on J / L, and vehicles lean on I / K. The aircraft target keys go to 7 / 8. Everything else is as truekeys ships it.",
+        caution: None,
+    },
+    Preset {
+        id: "hold_sprint",
+        label: "Hold Shift to sprint",
+        description: "Holding the sprint key taps it over and over, so you run at full speed while it is held and stop when you let go. Everything else is as truekeys ships it.",
+        caution: Some("The timing is the one VODKA uses for its own sprint; not tried in the game with truekeys yet."),
+    },
 ];
 
 /// What applying a preset did.
@@ -176,11 +188,60 @@ fn apply_gta(doc: &Doc) -> Applied {
     Applied { doc: r.doc, steps: r.steps, notes: r.notes }
 }
 
+/// Moves what `from` does in `section` itself to `to`.
+fn move_bind(d: &Doc, section: &str, from: &str, to: &str) -> Step {
+    let m = Model::build(d);
+    let binds = |k: &str| m.section(section).and_then(|s| s.binds.iter().rev().find(|b| b.key == k)).map(|b| b.words.clone()).filter(|w| !w.is_empty());
+    let Some(words) = binds(from) else { return Err(Skip::Missing(format!("no {from} line in [{section}]"))) };
+    if let Some(there) = binds(to) {
+        return Err(Skip::Missing(format!("{to} already has {} in [{section}]", there.join(" "))));
+    }
+    let (x, _) = set_bind(d, section, to, &words.join(" "))?;
+    Ok((remove_bind(&x, section, from)?.0, Vec::new()))
+}
+
+fn apply_no_numpad(doc: &Doc) -> Applied {
+    let mut r = Runner { doc: doc.clone(), steps: Vec::new(), notes: Vec::new() };
+    for (sec, keys) in [
+        ("vehicle", &[("Num8", "I"), ("Num5", "K")][..]),
+        ("car", &[("Num8", "I"), ("Num5", "K")]),
+        ("heli", &[("Num8", "I"), ("Num5", "K"), ("Num4", "J"), ("Num6", "L")]),
+        ("plane", &[("Num8", "I"), ("Num5", "K"), ("Num4", "J"), ("Num6", "L")]),
+    ] {
+        for (from, to) in keys {
+            r.step(&format!("[{sec}] {from} on {to}"), |d| move_bind(d, sec, from, to));
+        }
+    }
+    r.move_words("Previous aircraft target on 7", "Num7", "7", &["VEH_FLY_SELECT_TARGET_LEFT"]);
+    r.move_words("Next aircraft target on 8", "Num9", "8", &["VEH_FLY_SELECT_TARGET_RIGHT"]);
+    Applied { doc: r.doc, steps: r.steps, notes: r.notes }
+}
+
+fn apply_hold_sprint(doc: &Doc) -> Applied {
+    let mut r = Runner { doc: doc.clone(), steps: Vec::new(), notes: Vec::new() };
+    let sprint = |d: &Doc| Model::build(d).native.iter().find(|n| n.words.iter().any(|w| w.eq_ignore_ascii_case("SPRINT"))).map(|n| n.key.clone());
+    let Some(key) = sprint(doc) else {
+        return Applied { doc: r.doc, steps: r.steps, notes: vec!["Hold to sprint: skipped (no SPRINT line in this file)".into()] };
+    };
+    if key_eq(&key, "F24") {
+        return Applied { doc: r.doc, steps: r.steps, notes: vec!["Hold to sprint: skipped (already set up)".into()] };
+    }
+    let words = effective_words(doc, "foot", &key).filter(|w| !w.is_empty());
+    if let Some(words) = words {
+        return Applied { doc: r.doc, steps: r.steps, notes: vec![format!("Hold to sprint: skipped ({key} also does {} on foot)", words.join(" "))] };
+    }
+    r.move_words("Sprint on a spare key (F24)", &key, "F24", &["SPRINT"]);
+    r.step(&format!("{key} taps it while held"), |d| Ok(set_bind(d, "foot", &key, "repeat(70-90):key:F24")?));
+    Applied { doc: r.doc, steps: r.steps, notes: r.notes }
+}
+
 /// Applies preset `id` to `doc` (`default`: the shipped file, for the "Upstream default" preset).
 pub fn apply(id: &str, doc: &Doc, default: &Doc) -> Result<Applied, String> {
     match id {
         "default" => Ok(Applied { doc: default.clone(), steps: vec!["Loaded the upstream default".into()], notes: Vec::new() }),
         "gta" => Ok(apply_gta(doc)),
+        "no_numpad" => Ok(apply_no_numpad(doc)),
+        "hold_sprint" => Ok(apply_hold_sprint(doc)),
         _ => Err(format!("no preset {id}")),
     }
 }
@@ -189,6 +250,42 @@ pub fn apply(id: &str, doc: &Doc, default: &Doc) -> Result<Applied, String> {
 mod tests {
     use super::*;
     use crate::editor::ops::key_function;
+
+    fn applied(id: &str) -> Applied {
+        let d = Doc::parse(crate::editor::default_ini());
+        let a = apply(id, &d, &d).unwrap();
+        assert!(a.notes.is_empty(), "{:?}", a.notes);
+        assert!(warnings(&Model::build(&a.doc)).iter().all(|w| w.kind != WarnKind::Syntax));
+        a
+    }
+
+    #[test]
+    fn no_numpad_preset_leaves_nothing_there() {
+        let a = applied("no_numpad");
+        let m = Model::build(&a.doc);
+        let numpad = |k: &str| k.len() == 4 && k.starts_with("Num");
+        assert!(!m.sections.iter().any(|s| s.binds.iter().any(|b| numpad(&b.key))) && !m.native.iter().any(|n| numpad(&n.key)));
+        let words = |s: &str, k: &str| effective_words(&a.doc, s, k).unwrap().join(" ");
+        assert_eq!((words("heli", "I").as_str(), words("heli", "J").as_str()), ("@PITCH_DOWN", "@ROLL_LEFT"));
+        assert_eq!((words("plane", "K").as_str(), words("plane", "L").as_str()), ("@PITCH_UP", "VEH_PLANE_YAW_RIGHT VEH_FLY_YAW_RIGHT"));
+        // The lean lines moved; none were added.
+        let pads = |t: &str| t.matches("pad:").count();
+        assert_eq!(pads(&a.doc.text()), pads(crate::editor::default_ini()));
+        // A second time there is nothing to move.
+        let again = apply("no_numpad", &a.doc, &a.doc).unwrap();
+        assert!(again.steps.is_empty() && again.doc.text() == a.doc.text());
+    }
+
+    #[test]
+    fn hold_sprint_preset() {
+        let a = applied("hold_sprint");
+        assert_eq!(effective_words(&a.doc, "foot", "LShift").unwrap(), ["repeat(70-90):key:F24"]);
+        let m = Model::build(&a.doc);
+        let on: Vec<&str> = m.native.iter().filter(|n| n.words.iter().any(|w| w == "SPRINT")).map(|n| n.key.as_str()).collect();
+        assert_eq!(on, ["F24"]);
+        let again = apply("hold_sprint", &a.doc, &a.doc).unwrap();
+        assert_eq!(again.doc.text(), a.doc.text());
+    }
 
     #[test]
     fn gta_preset_on_the_default() {

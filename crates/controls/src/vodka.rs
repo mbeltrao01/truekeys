@@ -16,6 +16,8 @@
 //! there was none (`before: not set`). VODKA drops everything after a `#`. Putting back restores
 //! the old line exactly; with `vodka = off` again the plug-in does that itself. The installer
 //! (installer/src/vodka.rs) writes and undoes the same lines.
+//!
+//! Victory, built on VODKA, keeps one such file per installed version; those get the same line.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -128,9 +130,50 @@ pub enum Found {
     On,
 }
 
+/// Victory (Bogdy), a launcher built on VODKA, reads the same file from its own folder: one for each
+/// installed version (issues 148, 190).
+#[cfg(not(test))]
+const VICTORY: &str = "\\VIctoryBogdy\\launcher\\versions\\";
+
+/// Switches the keyboard mode off in Victory's files (`vodka = off`: puts back what truekeys
+/// changed there). How many it changed, and the log's lines.
+#[cfg(not(test))]
+fn check_victory(off: bool) -> (usize, String) {
+    let mut log = String::new();
+    let mut changed = 0;
+    let Some(mut dir) = host::sys::env_var("LOCALAPPDATA") else { return (0, log) };
+    dir.extend(VICTORY.encode_utf16());
+    for version in host::sys::folder_names(&dir, "v*") {
+        let path = host::sys::WidePath::join(&[&dir], &alloc::format!("{version}\\bindings.ini"));
+        // Made by the launcher on a version's first start: none yet, nothing to change.
+        let Some(bytes) = host::sys::read_file(&path, 1 << 20) else { continue };
+        // Text we can't give back byte for byte stays as it is.
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let Some(new) = (if off { switch_off(&text) } else { switch_back(&text) }) else { continue };
+        let done = host::sys::write_file_atomic(&path, new.as_bytes());
+        changed += usize::from(done);
+        log.push_str(&if done {
+            alloc::format!("\nVODKA: Victory {version}: its own keyboard mode {} in its bindings.ini", if off { "switched off" } else { "is back as it was" })
+        } else {
+            alloc::format!("\nVODKA WARNING: Victory {version}: its bindings.ini couldn't be written: put its Enabled line right by hand")
+        });
+    }
+    (changed, log)
+}
+
 /// The start-up check: `vodka`: the `vodka = on` option. Returns what it found and a log line.
 #[cfg(not(test))]
 pub fn check(vodka: bool) -> (Found, String) {
+    let (found, mut line) = check_host(vodka);
+    let (changed, more) = check_victory(vodka);
+    line.push_str(&more);
+    let line = String::from(line.trim_start());
+    (if vodka && changed > 0 { Found::SwitchedOff } else { found }, line)
+}
+
+/// `vodka`: the `vodka = on` option. Returns what it found and a log line.
+#[cfg(not(test))]
+fn check_host(vodka: bool) -> (Found, String) {
     if host::sys::env_var("LARP_MNK").is_some_and(|v| flag(&String::from_utf16_lossy(&v)) == Some(false)) {
         return (Found::NoFile, String::from("VODKA: its own keyboard mode is off (LARP_MNK=0)"));
     }

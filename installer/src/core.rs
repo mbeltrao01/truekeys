@@ -190,6 +190,16 @@ fn backup_name(path: &Path) -> PathBuf {
         .expect("some n is free")
 }
 
+/// An error on a file in the game folder, with what to try when Windows refuses the write (issue 251).
+fn io_error(what: &str, e: std::io::Error) -> String {
+    let hint = if e.kind() == std::io::ErrorKind::PermissionDenied {
+        ". Close the game and its launcher and try again. If it still fails, the folder is protected: run truekeys as administrator, or allow it in Windows Security > Ransomware protection > Controlled folder access"
+    } else {
+        ""
+    };
+    format!("{what}: {e}{hint}")
+}
+
 /// Puts the stand-in for PengVIn in, and switches PengVIn's own keyboard mode off.
 #[cfg(not(windows))]
 fn install_pengvin(dir: &Path, st: &Status, config: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
@@ -245,7 +255,7 @@ fn uninstall_pengvin(dir: &Path, st: &Status, config: Option<&Path>, log: &mut V
 /// settings file), or not, and then that part is taken out if it was there; `None` leaves it as the
 /// folder has it. `on_vodka`: the same for VODKA. `log` gets a line per step.
 pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, config: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
-    let err = |what: &str, e: std::io::Error| format!("{what}: {e}");
+    let err = io_error;
     let st = inspect(dir).map_err(|e| err("reading the folder", e))?;
     let Some(game) = &st.game else {
         return Err("no supported game exe in this folder (truekeys supports one build; see the README)".into());
@@ -347,7 +357,7 @@ pub fn install(dir: &Path, on_pengvin: Option<bool>, on_vodka: Option<bool>, con
 /// truekeys made gone: the icon library, truekeys.ini and its backups, the logs, dumps and older
 /// patched copies. Each step is tried even when one before it failed; the first failure is returned.
 pub fn uninstall(dir: &Path, config: Option<&Path>, log: &mut Vec<String>) -> Result<(), String> {
-    let err = |what: &str, e: std::io::Error| format!("{what}: {e}");
+    let err = io_error;
     let st = inspect(dir).map_err(|e| err("reading the folder", e))?;
     let mut first: Option<String> = None;
     let mut fail = |e: String, log: &mut Vec<String>| {

@@ -410,6 +410,15 @@ pub fn delete_file(path: &WidePath) -> bool {
 
 /// The names of the files in `dir` (with its separator) that match `pattern` (`*` / `?`).
 pub fn file_names(dir: &[u16], pattern: &str) -> Vec<alloc::string::String> {
+    names(dir, pattern, false)
+}
+
+/// The names of the folders in `dir` (with its separator) that match `pattern`.
+pub fn folder_names(dir: &[u16], pattern: &str) -> Vec<alloc::string::String> {
+    names(dir, pattern, true)
+}
+
+fn names(dir: &[u16], pattern: &str, folders: bool) -> Vec<alloc::string::String> {
     let (first, next, close) = (FIND_FIRST_FILE_W.get(), FIND_NEXT_FILE_W.get(), FIND_CLOSE.get());
     let mut out = Vec::new();
     if first == 0 || next == 0 || close == 0 {
@@ -426,7 +435,7 @@ pub fn file_names(dir: &[u16], pattern: &str) -> Vec<alloc::string::String> {
         }
         loop {
             const DIRECTORY: u32 = 0x10;
-            if u32::from_le_bytes([data[0], data[1], data[2], data[3]]) & DIRECTORY == 0 {
+            if (u32::from_le_bytes([data[0], data[1], data[2], data[3]]) & DIRECTORY != 0) == folders {
                 let units: Vec<u16> = data[44..44 + 520].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 out.push(alloc::string::String::from_utf16_lossy(&units));
             }

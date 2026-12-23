@@ -371,7 +371,8 @@ impl BindingsTab {
             ui.label(RichText::new(tr("BUILT IN")).size(11.0).color(theme::FAINT));
             for p in presets::PRESETS {
                 let id = format!("builtin:{}", p.id);
-                if ui.selectable_label(active_id == id, p.label).on_hover_text(p.description).clicked() {
+                let about = [Some(p.description), p.caution].into_iter().flatten().map(tr).collect::<Vec<_>>().join("\n\n");
+                if ui.selectable_label(active_id == id, tr(p.label)).on_hover_text(about).clicked() {
                     pick = Some(id);
                 }
             }

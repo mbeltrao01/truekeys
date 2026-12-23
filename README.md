@@ -22,7 +22,31 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 ## What's different in this fork
 
-0.7.0, on top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
+On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
+
+### 0.8.0
+
+Worked out from the open issues upstream. None of it has been tried in the game here; where it says
+"players", they reported that the same edit to their own file worked.
+
+| Change | Issues |
+|---|---|
+| The mouse is also the right stick where no camera takes it: shops, hairdresser, wardrobe, car shop, inspecting objects and people, scripted cameras, minigames (`right_stick`) | [116](https://github.com/FiveNine/truekeys/issues/116), [128](https://github.com/FiveNine/truekeys/issues/128), [177](https://github.com/FiveNine/truekeys/issues/177), [194](https://github.com/FiveNine/truekeys/issues/194), [245](https://github.com/FiveNine/truekeys/issues/245), [253](https://github.com/FiveNine/truekeys/issues/253) |
+| `right_stick_key` (U) switches the mouse to the right stick by hand: the pressure washer (players: `camera = look`) | [97](https://github.com/FiveNine/truekeys/issues/97), [154](https://github.com/FiveNine/truekeys/issues/154), [207](https://github.com/FiveNine/truekeys/issues/207) |
+| E searches a body before it takes the weapon beside it (players) | [105](https://github.com/FiveNine/truekeys/issues/105), [149](https://github.com/FiveNine/truekeys/issues/149), [186](https://github.com/FiveNine/truekeys/issues/186), [198](https://github.com/FiveNine/truekeys/issues/198), [248](https://github.com/FiveNine/truekeys/issues/248) |
+| In vehicles, locking on to a person is on Y, so E orders at a drive-through (players) and starts a challenge | [166](https://github.com/FiveNine/truekeys/issues/166), [209](https://github.com/FiveNine/truekeys/issues/209) |
+| Letting go of a grab is off R (players), which broke takedowns; W A S D move in a grapple | [215](https://github.com/FiveNine/truekeys/issues/215) |
+| I J K L fly in "Advanced Skunk Apeonomics" (players) | [137](https://github.com/FiveNine/truekeys/issues/137), [172](https://github.com/FiveNine/truekeys/issues/172), [178](https://github.com/FiveNine/truekeys/issues/178) |
+| Tagging a target is on T instead of the right arrow | [92](https://github.com/FiveNine/truekeys/issues/92) |
+| The wheel scrolls a menu's long pages (`menu_scroll`) | [93](https://github.com/FiveNine/truekeys/issues/93), [211](https://github.com/FiveNine/truekeys/issues/211) |
+| `heli_steer`: a helicopter on the mouse; a preset for keyboards without a numpad | [151](https://github.com/FiveNine/truekeys/issues/151), [173](https://github.com/FiveNine/truekeys/issues/173), [174](https://github.com/FiveNine/truekeys/issues/174), [233](https://github.com/FiveNine/truekeys/issues/233) |
+| `repeat(on-off):` taps an action while its key is held; the "Hold Shift to sprint" preset uses it | [168](https://github.com/FiveNine/truekeys/issues/168) |
+| Victory: its own keyboard mode goes off in every installed version, with `vodka = on` | [148](https://github.com/FiveNine/truekeys/issues/148), [190](https://github.com/FiveNine/truekeys/issues/190) |
+| A cover prompt in a vehicle shows the key that answers it | [59](https://github.com/FiveNine/truekeys/issues/59), [64](https://github.com/FiveNine/truekeys/issues/64) |
+| Dragging the map over a remote desktop | [171](https://github.com/FiveNine/truekeys/issues/171) (part) |
+| "Access is denied" on installing says what to try | [251](https://github.com/FiveNine/truekeys/issues/251) |
+
+### 0.7.0
 
 | Change | From |
 |---|---|
@@ -225,7 +249,7 @@ these copies on Uninstall.
   game runs, except `[native]` lines: change those with the game closed. The file documents its own
   format: besides plain actions a key can carry `tap:` / `tap(from-to):` (timed taps), `toggle:`
   (on until pressed again), `key:` (acts as another key), `layer:` (a section in front while it is
-  held or toggled), `level:` (steps the trigger pressure) and `weapon:` (weapon slots).
+  held or toggled), `repeat(on-off):` (pressed and let go over and over while held), `level:` (steps the trigger pressure) and `weapon:` (weapon slots).
 - **Logs** next to the game, only with `log = on` in `[options]` (off by default; the app's
   Settings tab has the switch): `truekeys.log` (start-up, icon library, prompt keycaps, one file
   replaced each run), `truekeys-run<N>.log` (bindings read, states, key presses; the newest 10 are
@@ -251,6 +275,10 @@ these copies on Uninstall.
   In vehicles the camera stays where the mouse leaves it (`vehicle_auto_center = off`); `on` is the
   game's own swing back behind the vehicle, `auto` swings back 1.5 s after the mouse last moved.
   While the weapon wheel is held (Tab) the mouse points at a slot (`wheel_sensitivity`).
+  The mouse is also the game's right stick for what isn't a camera of the player's (`right_stick`,
+  `right_stick_sensitivity`): previews in shops, things being inspected, minigames. Where that
+  doesn't start by itself, such as at the pressure washer, press `right_stick_key` (U); a second
+  press gives the mouse back to the camera.
 - **Weapon slots:** 1-6 pick a weapon class (1 unarmed, 2 melee, 3 sidearms, 4 binoculars /
   flashlight / fishing rod, 5 long guns, 6 other firearms / throwables); pressing it again goes to
   that class's next item. The wheel goes through the weapons, gadgets left out; through a scope or
@@ -273,7 +301,9 @@ these copies on Uninstall.
 - **Aircraft:** W / S are the throttle. A helicopter yaws on A / D; a plane rolls on A / D, with the
   rudder on `Num4` / `Num6`. With `[mouse] plane_steer = on` the mouse is a plane's stick (up / down
   pitch, sideways the rudder, `plane_sensitivity`; the arcade crosshair's position shape) and the
-  camera stays behind it; hold `plane_look_key` (the middle button) to look around.
+  camera stays behind it; hold `plane_look_key` (the middle button) to look around. `heli_steer = on`
+  does the same for a helicopter, sideways being the roll. Without a numpad, the app's "Keyboard
+  without a numpad" preset puts all of it on I J K L.
 - **Minigames:** while a lockpick minigame is open (slim jim, hotwire) the mouse is the right
   stick and W A S D the left one; a `[minigame]` section goes in front for other keys. The snap gun
   has one stick, on the mouse: move it to find the direction the lock wants, left click pulls the

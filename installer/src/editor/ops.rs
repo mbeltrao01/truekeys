@@ -896,15 +896,15 @@ mod add_action_tests {
 
     #[test]
     fn section_add_keeps_the_line_and_appends() {
-        let (d, _) = add_action(&def(), "foot", "J", "PING", AddTo::Section).unwrap();
+        let (d, _) = add_action(&def(), "foot", "O", "PING", AddTo::Section).unwrap();
         let m = Model::build(&d);
-        let b = m.section("foot").unwrap().binds.iter().find(|b| b.key == "J").unwrap();
+        let b = m.section("foot").unwrap().binds.iter().find(|b| b.key == "O").unwrap();
         assert_eq!(b.words, ["PING"]);
-        let (d2, _) = add_action(&d, "foot", "J", "INPUT_COVER", AddTo::Section).unwrap();
-        let b = Model::build(&d2).section("foot").unwrap().binds.iter().find(|b| b.key == "J").cloned().unwrap();
+        let (d2, _) = add_action(&d, "foot", "O", "INPUT_COVER", AddTo::Section).unwrap();
+        let b = Model::build(&d2).section("foot").unwrap().binds.iter().find(|b| b.key == "O").cloned().unwrap();
         assert_eq!(b.words, ["PING", "COVER"]);
         // Twice: no change.
-        let (d3, notes) = add_action(&d2, "foot", "J", "COVER", AddTo::Section).unwrap();
+        let (d3, notes) = add_action(&d2, "foot", "O", "COVER", AddTo::Section).unwrap();
         assert_eq!(d3.text(), d2.text());
         assert!(notes[0].contains("already"));
     }

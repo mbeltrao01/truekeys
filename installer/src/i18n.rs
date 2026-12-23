@@ -129,6 +129,16 @@ const TABLE: &[(&str, &str)] = &[
     ("The game closed.", "O jogo fechou."),
     ("None yet", "Nenhuma ainda"),
     ("YOUR PRESETS", "SUAS PREDEFINIÇÕES"),
+    ("Upstream default", "Padrão do truekeys"),
+    ("The bindings truekeys ships with.", "Os controles que vêm com o truekeys."),
+    ("GTA V / FPS style", "Estilo GTA V / FPS"),
+    ("L Alt switches character, Mouse 4 is the pressure meter, middle mouse pings, motorbike lean on L Shift / L Ctrl, and aircraft fly on W S (pitch), A D (roll), Q E (yaw), L Shift / L Ctrl (throttle), J (vertical flight mode) and K (radio menu).", "Alt esquerdo troca de personagem, Mouse 4 é o medidor de pressão, o botão do meio marca, a moto inclina no Shift / Ctrl esquerdos e as aeronaves voam em W S (nariz), A D (inclinação), Q E (leme), Shift / Ctrl esquerdos (aceleração), J (modo de voo vertical) e K (menu do rádio)."),
+    ("Built from the file's own documentation and checked for what it writes, but not tried in the game yet: try it and adjust.", "Feito a partir da documentação do próprio arquivo e conferido no que escreve, mas ainda não testado no jogo: experimente e ajuste."),
+    ("Keyboard without a numpad", "Teclado sem numpad"),
+    ("Everything on the numpad goes to I J K L: helicopters pitch on I / K and roll on J / L, planes pitch on I / K with the rudder on J / L, and vehicles lean on I / K. The aircraft target keys go to 7 / 8. Everything else is as truekeys ships it.", "Tudo que fica no numpad vai para I J K L: helicópteros inclinam o nariz em I / K e os lados em J / L, aviões usam I / K no nariz e J / L no leme, e os veículos inclinam em I / K. As teclas de alvo das aeronaves vão para 7 / 8. O resto fica como vem no truekeys."),
+    ("Hold Shift to sprint", "Segurar Shift para correr"),
+    ("Holding the sprint key taps it over and over, so you run at full speed while it is held and stop when you let go. Everything else is as truekeys ships it.", "Segurar a tecla de correr a aperta várias vezes seguidas: você corre na velocidade máxima enquanto segura e para quando solta. O resto fica como vem no truekeys."),
+    ("The timing is the one VODKA uses for its own sprint; not tried in the game with truekeys yet.", "O ritmo é o mesmo que o VODKA usa na corrida dele; ainda não testado no jogo com o truekeys."),
     ("BUILT IN", "DO PROGRAMA"),
     ("Save as a new preset…", "Salvar como nova predefinição…"),
     ("Import a preset…", "Importar uma predefinição…"),
@@ -288,6 +298,9 @@ mod tests {
         }
         for s in crate::editor::model::STATES.iter() {
             missing.extend([Some(s.label), Some(s.group), s.note].into_iter().flatten().filter(|t| portuguese(t).is_none()));
+        }
+        for p in crate::editor::presets::PRESETS {
+            missing.extend([Some(p.label), Some(p.description), p.caution].into_iter().flatten().filter(|t| portuguese(t).is_none()));
         }
         assert!(missing.is_empty(), "{missing:#?}");
     }

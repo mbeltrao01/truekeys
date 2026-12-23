@@ -171,8 +171,27 @@ pub fn switch_off_in(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Victory's bindings files, one per installed version, where the plug-in switched the mode off
+/// (crates/controls/src/vodka.rs): back as they were.
+fn switch_back_victory(versions: &Path, log: &mut Vec<String>) {
+    for version in std::fs::read_dir(versions).into_iter().flatten().flatten() {
+        let path = version.path().join(FILE);
+        let Some(new) = std::fs::read_to_string(&path).ok().and_then(|old| switch_back(&old)) else { continue };
+        log.push(match write(&path, &new) {
+            Ok(()) => format!("VODKA: Victory's keyboard mode setting is back as it was ({})", version.file_name().to_string_lossy()),
+            Err(e) => format!("VODKA: writing {}: {e}", path.display()),
+        });
+    }
+}
+
 /// Puts the game folder's bindings file back (a file truekeys made goes, when nothing else is in it).
 pub fn switch_back_in(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
+    // Not from the tests: these are the real files of whoever runs them.
+    if !cfg!(test) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            switch_back_victory(&Path::new(&local).join("VIctoryBogdy/launcher/versions"), log);
+        }
+    }
     let path = dir.join(FILE);
     let Some(old) = read(&path)?.into() else { return Ok(()) };
     let Some(new) = switch_back(&old) else { return Ok(()) };
@@ -229,6 +248,24 @@ mod tests {
         assert!(ini_on(&set_ini("[foot]\nW = MOVE_UD*-1\n", true)));
         // The default file has the line.
         assert!(!ini_on(crate::payload::INI) && crate::payload::INI.contains("\nvodka = off\n"));
+    }
+
+    #[test]
+    fn victorys_files_go_back() {
+        let d = std::env::temp_dir().join(format!("truekeys-installer-test-victory-{}", std::process::id()));
+        let text = "Enabled = 1\nNativeActions = 1\nMoveUp = W\n";
+        for (v, t) in [("v1.0.0", switch_off(text).unwrap()), ("v2.0.0", "Enabled = 0  # truekeys\n".to_string())] {
+            std::fs::create_dir_all(d.join(v)).unwrap();
+            std::fs::write(d.join(v).join(FILE), t).unwrap();
+        }
+        std::fs::create_dir_all(d.join("v3.0.0")).unwrap();
+        let mut log = Vec::new();
+        switch_back_victory(&d, &mut log);
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert_eq!(std::fs::read_to_string(d.join("v1.0.0").join(FILE)).unwrap(), text);
+        assert_eq!(std::fs::read_to_string(d.join("v2.0.0").join(FILE)).unwrap(), "Enabled = 0  # truekeys\n", "switched off by hand: stays");
+        assert!(!d.join("v3.0.0").join(FILE).exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

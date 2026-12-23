@@ -86,13 +86,13 @@ fn section_default_class(name: &str, chain: &[String]) -> &'static str {
 // ---------- words ----------
 
 /// A word without its timing / toggle prefixes (`toggle:`, `tap:`, `tap(a-b):`, `short:`,
-/// `short(a-b):`, `hold:`).
+/// `short(a-b):`, `hold:`, `repeat(a-b):`).
 pub fn strip_timing(word: &str) -> &str {
     let mut w = word;
     loop {
         if let Some(r) = w.strip_prefix("toggle:").or_else(|| w.strip_prefix("tap:")).or_else(|| w.strip_prefix("short:")).or_else(|| w.strip_prefix("hold:")) {
             w = r;
-        } else if let Some(r) = w.strip_prefix("tap(").or_else(|| w.strip_prefix("short(")).and_then(|r| r.split_once("):").map(|x| x.1)) {
+        } else if let Some(r) = w.strip_prefix("tap(").or_else(|| w.strip_prefix("short(")).or_else(|| w.strip_prefix("repeat(")).and_then(|r| r.split_once("):").map(|x| x.1)) {
             w = r;
         } else {
             return w;
@@ -125,7 +125,7 @@ const PAD: &[&str] = &[
 /// Why the game would skip this word (it skips just the word), as the parser in
 /// crates/controls/src/config.rs words it; None when it is fine.
 pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String> {
-    let combines = |w: &str| w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:");
+    let combines = |w: &str| w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(");
     if let Some(w) = word.strip_prefix("toggle:") {
         if combines(w) {
             return Some(format!("toggle: does not combine with tap:/short:/hold: ({word})"));
@@ -143,6 +143,19 @@ pub fn check_word(word: &str, groups: &BTreeMap<String, Group>) -> Option<String
     if let Some(name) = word.strip_prefix("layer:") {
         let ok = !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
         return (!ok).then(|| format!("bad layer name in {word}"));
+    }
+    if let Some((times, w)) = word.strip_prefix("repeat(").and_then(|r| r.split_once("):")) {
+        let ms = |t: &str| t.trim().parse::<u32>().is_ok_and(|t| (1..=10_000).contains(&t));
+        if !times.split_once('-').is_some_and(|(a, b)| ms(a) && ms(b)) {
+            return Some(format!("bad repeat times in {word} (repeat(on-off): in ms, both above 0)"));
+        }
+        if combines(w) {
+            return Some(format!("repeat: does not combine with tap:/short:/hold:/toggle: ({word})"));
+        }
+        if ["pad:", "weapon:", "layer:", "level:"].iter().any(|p| w.starts_with(p)) {
+            return Some(format!("repeat: takes actions and key: only ({word})"));
+        }
+        return check_word(w, groups);
     }
     let window = |times: &str, kind: &str| -> Option<String> {
         let bad = || Some(format!("bad {kind} times in {word} ({kind}(from-to): in ms, from < to)"));
@@ -720,7 +733,7 @@ fn timing_of(word: &str) -> String {
             ("short press".to_string(), r)
         } else if let Some(r) = w.strip_prefix("hold:") {
             ("hold".to_string(), r)
-        } else if let Some((kind, r)) = w.strip_prefix("tap(").map(|r| ("tap", r)).or_else(|| w.strip_prefix("short(").map(|r| ("short press", r))) {
+        } else if let Some((kind, r)) = w.strip_prefix("tap(").map(|r| ("tap", r)).or_else(|| w.strip_prefix("short(").map(|r| ("short press", r))).or_else(|| w.strip_prefix("repeat(").map(|r| ("repeated", r))) {
             match r.split_once("):") {
                 Some((ms, rest)) => (format!("{kind} ({ms} ms)"), rest),
                 None => break,
@@ -1175,7 +1188,7 @@ mod tests {
         let label = |v: &View, k: &str| primary(&v.keys[k]).map(|c| c.label.clone()).unwrap();
         assert_eq!(label(&foot, "Space"), "Jump");
         assert_eq!(label(&foot, "W"), "Move forward");
-        assert_eq!(label(&foot, "E"), "Pickup / Context");
+        assert_eq!(label(&foot, "E"), "Context / Pickup");
         assert_eq!(label(&foot, "CapsLock"), "Special ability");
         assert_eq!(label(&foot, "V"), "Next camera");
         assert_eq!(label(&foot, "1"), "Weapon slot 1");
@@ -1196,9 +1209,9 @@ mod tests {
         // what E really sends: one row per game action, with how it gets there
         let rows = key_rows(&m, &foot.keys["E"]);
         let pick = rows.iter().find(|r| r.kind == RowKind::Action("PICKUP".into())).unwrap();
-        assert_eq!((pick.when.as_str(), &pick.src), ("short press (0-80 ms)", &RowSrc::Hidden { key: "F21".into() }));
+        assert_eq!((pick.when.as_str(), &pick.src), ("short press (115-195 ms)", &RowSrc::Hidden { key: "F21".into() }));
         let loot = rows.iter().find(|r| r.kind == RowKind::Action("LOOT".into())).unwrap();
-        assert_eq!(loot.when, "short press (115-195 ms) or hold");
+        assert_eq!(loot.when, "short press (0-80 ms) or hold");
         assert_eq!(rows.iter().filter(|r| r.kind == RowKind::Action("LOOT".into())).count(), 1);
         assert!(rows.iter().any(|r| matches!(r.kind, RowKind::Also(_))));
         let w = key_rows(&m, &foot.keys["W"]);
@@ -1208,10 +1221,10 @@ mod tests {
     #[test]
     fn words_are_checked_as_the_parser_does() {
         let g = default_model().groups;
-        for ok in ["short(0-80):key:F21", "hold:key:F22", "tap(350-470):HUD_QUICK_SELECT_STICK_UP", "toggle:layer:radio", "VEH_ACCELERATE*level", "ID_302*-0.35", "@ls_up", "weapon:9", "level:+0.05", "pad:LS_UP"] {
+        for ok in ["repeat(70-90):key:F24", "short(0-80):key:F21", "hold:key:F22", "tap(350-470):HUD_QUICK_SELECT_STICK_UP", "toggle:layer:radio", "VEH_ACCELERATE*level", "ID_302*-0.35", "@ls_up", "weapon:9", "level:+0.05", "pad:LS_UP"] {
             assert_eq!(check_word(ok, &g), None, "{ok}");
         }
-        for bad in ["toggle:tap:X", "hold:short:X", "tap(5-1):X", "@NOPE", "key:Win", "pad:ZZ", "A*x", "weapon:0", "layer:", "bad-name"] {
+        for bad in ["repeat(0-5):X", "repeat(5-5):tap:X", "repeat(5-5):pad:A", "toggle:tap:X", "hold:short:X", "tap(5-1):X", "@NOPE", "key:Win", "pad:ZZ", "A*x", "weapon:0", "layer:", "bad-name"] {
             assert!(check_word(bad, &g).is_some(), "{bad}");
         }
     }

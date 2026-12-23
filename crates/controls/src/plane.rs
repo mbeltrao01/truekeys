@@ -1,4 +1,5 @@
-//! Planes with the mouse as the stick (`[mouse] plane_steer`): up / down pitches the nose, sideways
+//! Planes (and, with `heli_steer`, helicopters: sideways banks) with the mouse as the stick
+//! (`[mouse] plane_steer`): up / down pitches the nose, sideways
 //! is the rudder. The camera doesn't take the mouse then and swings back behind the plane; holding
 //! `plane_look_key` looks around instead.
 //!
@@ -12,6 +13,8 @@ use crate::arcade::{Aim, Shape};
 /// VEH_PLANE_PITCH_UD and VEH_FLY_PITCH_UD (the `@PITCH_*` groups send both): up is -1, nose down,
 /// as a pad's stick pushed forward.
 const PITCH: [usize; 2] = [0x0E3, 0x0E0];
+/// VEH_FLY_ROLL_LR: a helicopter's bank, right +.
+const HELI_ROLL: usize = 0x0DA;
 /// VEH_PLANE_YAW_LEFT / _RIGHT and VEH_FLY_YAW_LEFT / _RIGHT: 0..1 each, no axis.
 const YAW_LEFT: [usize; 2] = [0x0B8, 0x0B6];
 const YAW_RIGHT: [usize; 2] = [0x0B9, 0x0B7];
@@ -25,6 +28,13 @@ const SMOOTHING_MS: u64 = 35;
 pub struct Steer(Aim);
 
 impl Steer {
+    /// A helicopter (`[mouse] heli_steer`): up / down is the pitch as in a plane, sideways banks it.
+    pub fn step_heli(&mut self, (dx, dy): (i32, i32), sensitivity: f32, vertical: f32, dt_ms: u64, invert_y: bool) -> impl Iterator<Item = (usize, f32)> {
+        let dy = if invert_y { -dy } else { dy };
+        let (roll, pitch) = self.0.step_with((dx, dy), sensitivity, vertical, dt_ms, Shape::Position { deadzone: DEADZONE, smoothing_ms: SMOOTHING_MS });
+        [(PITCH[1], pitch), (HELI_ROLL, roll)].into_iter().filter(|&(_, v)| v != 0.0)
+    }
+
     /// One frame: the mouse's counts (right +, down +), the sensitivity, `[mouse]
     /// vertical_sensitivity`, the frame's length, `invert_y`. The actions' values (only those not 0).
     pub fn step(&mut self, (dx, dy): (i32, i32), sensitivity: f32, vertical: f32, dt_ms: u64, invert_y: bool) -> impl Iterator<Item = (usize, f32)> {
@@ -75,6 +85,19 @@ mod tests {
         // A slow steady move pushes past the dead zone, not to full.
         let slow = settled((3, 0), false);
         assert!(slow.iter().all(|&(_, v)| v > DEADZONE && v < 1.0), "{slow:?}");
+    }
+
+    #[test]
+    fn a_helicopter_banks() {
+        let names = include_str!("../../../data/actions.tsv");
+        assert!(names.lines().any(|l| l.starts_with("0x0da\t") && l.trim_end().ends_with("\tINPUT_VEH_FLY_ROLL_LR")));
+        let settled = |d| {
+            let mut s = Steer::default();
+            (0..30).map(|_| s.step_heli(d, 1.0, 1.0, 16, false).collect::<Vec<_>>()).last().unwrap()
+        };
+        assert_eq!(settled((40, 0)), [(HELI_ROLL, 1.0)]);
+        assert_eq!(settled((0, -40)), [(0x0E0, -1.0)], "up: nose down");
+        assert!(settled((0, 0)).is_empty());
     }
 
     #[test]

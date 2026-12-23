@@ -52,6 +52,7 @@ mod scope;
 mod grate;
 #[cfg_attr(test, allow(dead_code))]
 mod radiomenu;
+mod rstick;
 #[cfg_attr(test, allow(dead_code))]
 mod cable;
 #[cfg_attr(test, allow(dead_code))]
@@ -589,6 +590,20 @@ mod game {
         /// the last tick.
         plane: bool,
         plane_stick: crate::plane::Steer,
+        /// rstick.rs: the mouse as the right stick; `right_stick_key` has it switched on; the frame
+        /// time and what it fed last.
+        right_stick: crate::rstick::RightStick,
+        right_stick_on: bool,
+        right_stick_down: bool,
+        right_stick_ms: u64,
+        right_stick_feed: crate::rstick::Feed,
+        /// A menu's page scrolled by the wheel (`[mouse] menu_scroll`).
+        menu_scroll: crate::phone_scroll::PhoneScroll,
+        menu_scrolling: bool,
+        /// When each held key with a `repeat(..)` target went down.
+        repeat_from: BTreeMap<u16, u64>,
+        /// The Windows cursor on the world map, as last seen.
+        map_cursor_at: Option<(f32, f32)>,
         plane_ms: u64,
         /// arcade.rs: which arcade shooting game is open, the mouse as its aim, the last
         /// tick, and until when a sighting of its actions keeps it open (the grace).
@@ -2398,7 +2413,21 @@ mod game {
             k.phone_scan_at = now + 50;
         }
         // In a call the phone only shows: the mouse stays the camera's.
-        hooks::learn::set_tracking(hooks::learn::PHONE_READS, k.phone_on);
+        // In a menu too: its longer pages (progress, stats, briefs) scroll with the right stick.
+        let menu_page = state == "menu" && !on_map && !minigame && !arcade && !pad_mode && focus.is_some() && k.cfg.mouse.menu_scroll;
+        hooks::learn::set_tracking(hooks::learn::PHONE_READS, k.phone_on || menu_page);
+        let menu_scrolls = if menu_page {
+            k.menu_scroll.step(now, hooks::learn::read_within)
+        } else {
+            k.menu_scroll = Default::default();
+            false
+        };
+        if menu_scrolls != k.menu_scrolling {
+            k.menu_scrolling = menu_scrolls;
+            if menu_scrolls {
+                k.log.line(&alloc::format!("MENU the page reads {}: the wheel scrolls it as well as stepping", k.menu_scroll.line(now)));
+            }
+        }
         let call = k.phone_call.step(now, k.phone_on, hooks::learn::read_within);
         if call != k.phone_call_on {
             k.phone_call_on = call;
@@ -2554,12 +2583,40 @@ mod game {
         }
         let aim = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here;
         // A plane with the mouse as its stick (plane.rs), unless the look key is held.
-        let plane = state == "plane" && k.cfg.mouse.plane_steer && !k.cfg.plane_look_key.is_some_and(|l| held.contains(&l));
+        // The same for a helicopter with `heli_steer`.
+        let steered = (state == "plane" && k.cfg.mouse.plane_steer) || (state == "heli" && k.cfg.mouse.heli_steer);
+        let plane = steered && !k.cfg.plane_look_key.is_some_and(|l| held.contains(&l));
         let plane_dt = now.saturating_sub(core::mem::replace(&mut k.plane_ms, now));
         if plane != k.plane {
             k.plane = plane;
             k.plane_stick = Default::default();
-            k.log.line(if plane { "PLANE the mouse is the stick: up / down pitch, sideways the rudder" } else { "PLANE the mouse looks around" });
+            k.log.line(if plane { "PLANE the mouse is the stick: up / down pitch, sideways the rudder (a helicopter: the roll)" } else { "PLANE the mouse looks around" });
+        }
+        // The mouse switched between the camera and the right stick by hand (rstick.rs).
+        let stick_key = k.cfg.right_stick_key.is_some_and(|c| held.contains(&c));
+        let stick_pressed = stick_key && !core::mem::replace(&mut k.right_stick_down, stick_key);
+        k.right_stick_down = stick_key;
+        let stick_was = k.right_stick_on;
+        if stick_pressed && state != "menu" && !phone_here {
+            k.right_stick_on = !k.right_stick_on;
+        }
+        if !world || k.cfg.right_stick_key.is_none() {
+            k.right_stick_on = false;
+        }
+        if k.right_stick_on != stick_was {
+            k.log.line(if k.right_stick_on { "RSTICK switched on by its key: the mouse is the right stick" } else { "RSTICK switched off: the mouse is the camera's" });
+            if world {
+                let key = k.cfg.right_stick_key.map(config::key_name).unwrap_or_default();
+                let text = if k.right_stick_on {
+                    alloc::format!("Mouse as right stick: press {key} for the normal camera.")
+                } else {
+                    String::from("Mouse back on the camera.")
+                };
+                // SAFETY: the supported image is mapped at `base`; this is the per-frame step.
+                if let Err(e) = unsafe { crate::toast::post(base, &text) } {
+                    k.log.line(&alloc::format!("TOAST not shown: {e}"));
+                }
+            }
         }
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
         let car_shop = state == "car" && (shop_tabs || shop_accept);
@@ -2607,9 +2664,9 @@ mod game {
         for n in &layers {
             chain = k.cfg.with_layer(chain, n);
         }
-        // E doesn't open [talk] while the game already has a mouse button that it binds: that would
+        // Y doesn't open [talk] while the game already has a mouse button that it binds: that would
         // let go of the button. In a taxi, the right mouse button held shows the driver's options and
-        // E held with it skips the ride (#43).
+        // a key held with it skips the ride (#43).
         k.talk_shut.retain(|c| held.contains(c));
         for &c in &held {
             if k.down.get(&c).copied().unwrap_or(false) || k.talk_shut.contains(&c) {
@@ -2695,6 +2752,17 @@ mod game {
         if shop_tabs && held.contains(&k.shop_prev_key) {
             virt.push(0x7C); // The native previous-tab slot (F13).
         }
+        if menu_scrolls {
+            // Beside the arrow the notch sends anyway ([menu] WheelUp / WheelDown): a list steps, a
+            // page of text scrolls.
+            for code in [config::WHEEL_UP, config::WHEEL_DOWN] {
+                if held.contains(&code) {
+                    for (id, v) in k.menu_scroll.feed(now, code == config::WHEEL_UP, k.cfg.mouse.phone_scroll_strength) {
+                        *values.entry(id).or_insert(0.0) += v;
+                    }
+                }
+            }
+        }
         if let Some(menu) = phone_menu.as_deref() {
             let strength = k.cfg.mouse.phone_scroll_strength;
             for code in [0x01, 0x02, config::WHEEL_UP, config::WHEEL_DOWN] {
@@ -2771,6 +2839,7 @@ mod game {
             let pressed = held.iter().any(|c| !k.down.get(c).copied().unwrap_or(false));
             runtime::refresh_interaction_widgets(now, pressed || k.interaction_presses.awaiting_release());
         }
+        k.repeat_from.retain(|c, _| held.contains(c));
         for &code in &held {
             if phone_here && phone_mouse(code) {
                 continue;
@@ -2802,6 +2871,17 @@ mod game {
             }
             for t in targets {
                 if t.toggle || t.short || t.hold {
+                    continue;
+                }
+                if t.repeat {
+                    let from = *k.repeat_from.entry(code).or_insert(now);
+                    if crate::tap_hold::repeat_on(now.saturating_sub(from), t.window) {
+                        match &t.what {
+                            What::Action(_, Some(id), v) => *values.entry(*id).or_insert(0.0) += level(*v),
+                            What::Key(c) => virt.push(*c),
+                            _ => {}
+                        }
+                    }
                     continue;
                 }
                 let (on, off) = match t.window {
@@ -3266,9 +3346,20 @@ mod game {
             // A plane steered by the mouse (plane.rs): the camera stays behind it.
             camera::NATIVE_ON.store(false, Ordering::Release);
             let m = k.cfg.mouse;
-            for (id, v) in k.plane_stick.step(camera::take(), m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y) {
+            let counts = camera::take();
+            let fed: Vec<(usize, f32)> = if state == "heli" {
+                k.plane_stick.step_heli(counts, m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y).collect()
+            } else {
+                k.plane_stick.step(counts, m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y).collect()
+            };
+            for (id, v) in fed {
                 *values.entry(id).or_insert(0.0) += v;
             }
+            k.cam_pending = None;
+        } else if k.right_stick_on && live && !wheel_now {
+            // Switched to the right stick (rstick.rs, below): the camera stays.
+            camera::NATIVE_ON.store(false, Ordering::Release);
+            let _ = camera::take();
             k.cam_pending = None;
         } else if native && live && !wheel_now && !menu_blocks_look {
             // The cameras take the counts themselves (camera.rs look_pull), inside their update.
@@ -3308,6 +3399,14 @@ mod game {
                     k.menu_on = true;
                     k.log.line("MENU hover on: the item under the mouse gets the focus");
                 }
+            }
+            // A remote desktop moves the Windows cursor with no relative counts (issue 171): there
+            // the cursor's own movement counts.
+            let at = if on_map && !host::os::cursor_pinned() { focus.and_then(host::os::cursor_in_client).filter(|c| c.2).map(|(x, y, _)| (x, y)) } else { None };
+            let before = core::mem::replace(&mut k.map_cursor_at, at);
+            let (mut mdx, mut mdy) = (mdx, mdy);
+            if let (Some((x, y)), Some((x0, y0)), (0, 0)) = (at, before, (mdx, mdy)) {
+                (mdx, mdy) = (((x - x0) * 1920.0) as i32, ((y - y0) * 1080.0) as i32);
             }
             if on_map && (mdx, mdy) != (0, 0) {
                 // The map's cursor follows the mouse (counts as pixels of a 1920 x 1080 screen); past a
@@ -3352,6 +3451,35 @@ mod game {
             } else {
                 k.cam_pending = None;
                 hooks::set_right_stick(None);
+            }
+        }
+        // The mouse as the right stick, for what the cameras don't pass it on to (rstick.rs).
+        let stick_counts = camera::take_stick();
+        let stick_dt = now.saturating_sub(core::mem::replace(&mut k.right_stick_ms, now));
+        let look_idle = crate::LOOK_HOOKED.load(Ordering::Relaxed)
+            && sys::now_us().saturating_sub(camera::LOOK_SEEN_US.load(Ordering::Relaxed)) > crate::rstick::IDLE_US;
+        let stick_feed = crate::rstick::feed(crate::rstick::Situation {
+            on: k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off,
+            manual: k.right_stick_on,
+            free: live && world && !wheel_now && !pressure_down && !minigame && !arcade && !cable && !drone && !pool_shot && !plane
+                && !phone_here && !k.picker_open && !k.fishing_active,
+            idle: look_idle,
+            shop: shop_accept,
+            looks: k.cfg.mouse.camera == CameraMode::Look && !k.right_stick_on && !menu_blocks_look,
+        });
+        if stick_feed != k.right_stick_feed {
+            k.right_stick_feed = stick_feed;
+            k.log.line(match stick_feed {
+                crate::rstick::Feed::None => "RSTICK off: something else has the mouse",
+                crate::rstick::Feed::Beside => "RSTICK the camera has the mouse; screens and minigames get it too",
+                crate::rstick::Feed::Whole => "RSTICK the mouse is the right stick, the look actions included",
+            });
+        }
+        {
+            let m = k.cfg.mouse;
+            let sens = m.right_stick_sensitivity * if aim { m.aim_sensitivity } else { 1.0 };
+            for (id, v) in k.right_stick.step(stick_feed, stick_counts, sens, m.vertical_sensitivity, stick_dt, m.invert_y) {
+                *values.entry(id).or_insert(0.0) += v;
             }
         }
         // The overlay may have a window of its own in front: the cursor is the game window's work.
@@ -4276,6 +4404,15 @@ mod game {
                 pool_watch_ms: 0,
                 plane: false,
                 plane_stick: Default::default(),
+                right_stick: Default::default(),
+                right_stick_on: false,
+                right_stick_down: false,
+                right_stick_ms: 0,
+                right_stick_feed: Default::default(),
+                menu_scroll: Default::default(),
+                menu_scrolling: false,
+                repeat_from: BTreeMap::new(),
+                map_cursor_at: None,
                 plane_ms: 0,
                 arcade: false,
                 arcade_game: None,

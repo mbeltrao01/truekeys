@@ -21,6 +21,12 @@ pub fn uses_short_or_hold(targets: &[Target]) -> bool {
     targets.iter().any(|t| t.short || t.hold)
 }
 
+/// A `repeat(on-off):` target, `held` ms after its key went down: pressed now?
+#[cfg_attr(test, allow(dead_code))]
+pub fn repeat_on(held: u64, (on, off): (u32, u32)) -> bool {
+    held % (u64::from(on) + u64::from(off)).max(1) < u64::from(on)
+}
+
 #[derive(Clone, Debug)]
 struct Entry {
     code: u16,
@@ -125,6 +131,12 @@ impl TapHold {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeats_from_the_press() {
+        let on = |ms| repeat_on(ms, (70, 90));
+        assert!(on(0) && on(69) && !on(70) && !on(159) && on(160) && !on(230));
+    }
     use crate::config::{key_code, Config, What};
 
     fn foot_cfg() -> Config {

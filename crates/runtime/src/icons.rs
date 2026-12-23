@@ -219,6 +219,11 @@ fn spare(code: u16) -> bool {
 /// the key that presses that one when it is a spare key. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
 pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+    // COVER is the pad's RB. In a vehicle its key opens the radio and never sends it; what answers
+    // the prompt is RB's job there, shooting (issues 59, 64: the tractor's manure).
+    if action == "COVER" && !matches!(state, "foot" | "menu") {
+        return primary(state, "RB").iter().find_map(|a| key_for_action(cfg, state, a));
+    }
     let plain = cfg.chain(state, false);
     let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<u16> {
         let mut best: Option<(bool, usize, usize, u16)> = None;
@@ -447,12 +452,21 @@ mod tests {
     }
 
     #[test]
+    fn a_cover_prompt_in_a_vehicle_shows_the_attack_key() {
+        let c = Config::parse(include_str!("../../../config/truekeys.ini")).0;
+        assert_eq!(key_for_action(&c, "foot", "COVER"), key_code("Q"));
+        for state in ["car", "vehicle", "heli", "plane"] {
+            assert_eq!(key_for_action(&c, state, "COVER"), key_code("Mouse1"), "{state}");
+        }
+    }
+
+    #[test]
     fn grate_prompt_follows_remapped_foot_groups() {
         let ini = include_str!("../../../config/truekeys.ini");
         let stock = Config::parse(ini).0;
         assert_eq!(axis_keys(&stock, "foot", "MOVE_LR"), Some([0x41, 0x44]));
-        let custom = ini.replacen("A = @LS_LEFT ", "J = @LS_LEFT ", 1).replacen("D = @LS_RIGHT ", "L = @LS_RIGHT ", 1);
-        assert_eq!(axis_keys(&Config::parse(&custom).0, "foot", "MOVE_LR"), Some([0x4A, 0x4C]));
+        let custom = ini.replacen("A = @LS_LEFT ", "Y = @LS_LEFT ", 1).replacen("D = @LS_RIGHT ", "O = @LS_RIGHT ", 1);
+        assert_eq!(axis_keys(&Config::parse(&custom).0, "foot", "MOVE_LR"), Some([0x59, 0x4F]));
     }
 
     #[test]
