@@ -8,16 +8,19 @@
 const READS: [usize; 1] = [MOVE];
 /// Optional cable actions watched for diagnostics (not required for detection).
 const OPTIONAL: [usize; 4] = [0x2F6, 0x2BD, 0x2C6, 0x2C0];
+/// NEXT_CAMERA and ENTER: both read means the game reads nearly everything (cutscenes, walking
+/// about), not a cable. MOVE_LR / SPRINT can't tell: Cartel Heist reads them with the cable out.
+const EVERYTHING: [usize; 2] = [0x001, 0x032];
 /// MINIGAME_MOVE_UD: a read of it starts the look at the others.
 pub const MOVE: usize = 0x2F7;
 
 pub fn watches_action(id: usize) -> bool {
-    READS.contains(&id) || OPTIONAL.contains(&id)
+    READS.contains(&id) || OPTIONAL.contains(&id) || EVERYTHING.contains(&id)
 }
 
 /// The cable is being guided, by what the game has read lately.
 pub fn guiding(read: impl Fn(usize) -> bool) -> bool {
-    READS.iter().all(|&id| read(id))
+    READS.iter().all(|&id| read(id)) && !EVERYTHING.iter().all(|&id| read(id))
 }
 
 /// Mouse counts worth a second of the stick fully to one side.
@@ -68,7 +71,9 @@ mod tests {
         // Cartel Heist: move axis only (script buttons not read continuously).
         assert!(guiding(|id| [0x2F7].contains(&id)));
         assert!(!guiding(|id| [0x2C0, 0x2C1, 0x2C2, 0x2C3, 0x2C4, 0x2C8, 0x2BE].contains(&id)));
-        assert!(!guiding(|_| false));
+        // It may read walking with the cable out, but not all the rest too.
+        assert!(guiding(|id| [0x2F7, 0x41, 0x30].contains(&id)));
+        assert!(!guiding(|_| true) && !guiding(|_| false));
         let names = include_str!("../../../data/actions.tsv");
         for (id, name) in READS.iter().chain(&OPTIONAL).zip(["MINIGAME_MOVE_UD", "MINIGAME_MOVE_LR", "SCRIPT_RUP", "SCRIPT_RS", "SCRIPT_RRIGHT"]) {
             let line = names.lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap();
