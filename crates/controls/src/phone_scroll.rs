@@ -148,12 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn the_candidates_are_unnamed_right_stick_axes() {
+    fn the_candidates_are_right_stick_axes() {
         let names = include_str!("../../../data/actions.tsv");
         for id in FULL.iter().copied().chain(HALVES.iter().flat_map(|&(u, d)| [u, d])) {
             assert!(watches_action(id));
             let line = names.lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap();
-            assert!(!line.contains("INPUT_"), "{line}");
+            assert!(["RIGHT_AXIS_Y", "RIGHT_STICK", "ROTATE_UD", "DOCUMENT_SCROLL"].iter().any(|w| line.contains(w)), "{line}");
         }
         assert!(!watches_action(0x007)); // LOOK_UD: the camera's, never the page's.
     }

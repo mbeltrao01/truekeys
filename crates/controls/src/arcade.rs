@@ -129,8 +129,8 @@ impl Game {
 
 /// Right-stick pairs (x, y) a twin-stick game may aim with, in the order they are preferred.
 /// Unnamed, all bound to the right stick alone in the minigame tables (the bindings dump):
-/// ID_335 / ID_334 sit beside an unnamed left-stick pair (ID_337 / ID_336), a twin-stick set
-/// of its own; ID_32E / ID_32F follow MINIGAME_ROTATE_LEFT_STICK_X / _Y; ID_2BB / ID_2BC is
+/// ID_335 / ID_334 (MINIGAME_TOPDOWN_AIM_LR / _UD) sit beside a left-stick pair (ID_337 / ID_336),
+/// a twin-stick set of its own; ID_32E / ID_32F follow MINIGAME_ROTATE_LEFT_STICK_X / _Y; ID_2BB / ID_2BC is
 /// the script right stick. ID_2EF / ID_2F0, the hunter's pair, comes last: it is bound to both
 /// sticks, so it may be a game's move as well as its aim.
 pub const STICK_PAIRS: [(usize, usize); 4] = [(0x335, 0x334), (0x32E, 0x32F), (0x2BB, 0x2BC), (AIM_X, AIM_Y)];
@@ -500,11 +500,10 @@ mod tests {
             let line = names.lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap();
             assert!(line.trim_end().ends_with(&alloc::format!("\tINPUT_{name}")), "{line}");
         }
-        // The aim pair is unnamed, and is neither script stick pair.
-        assert_eq!((AIM_X, AIM_Y), (0x2EF, 0x2F0));
-        for id in [AIM_X, AIM_Y] {
+        // The aim pair is the crosshair's own.
+        for (id, name) in [(AIM_X, "MINIGAME_ARCADE_HUNTER_CROSSHAIR_X"), (AIM_Y, "MINIGAME_ARCADE_HUNTER_CROSSHAIR_Y")] {
             let line = names.lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap();
-            assert!(!line.contains("INPUT_"), "{line}");
+            assert!(line.trim_end().ends_with(&alloc::format!("\tINPUT_{name}")), "{line}");
         }
     }
 
@@ -704,12 +703,12 @@ mod tests {
         for &(x, y) in STICK_PAIRS.iter().chain(MOVE_PAIRS.iter()) {
             assert!(watches_action(x) && watches_action(y));
         }
-        // The stick pairs are bound to the right stick in no named action's place.
+        // The stick pairs are right-stick axes.
         let names = include_str!("../../../data/actions.tsv");
         for &(x, y) in &STICK_PAIRS {
             for id in [x, y] {
                 let line = names.lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap();
-                assert!(!line.contains("INPUT_"), "{line}");
+                assert!(["_AIM_", "_RIGHT_", "_CROSSHAIR_"].iter().any(|w| line.contains(w)), "{line}");
             }
         }
     }
