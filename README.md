@@ -40,7 +40,7 @@ On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cov
 - The light of the phone's camera is on the middle mouse button, not `Tab`, which drew a weapon there
   as well; a new `[phone_camera]` section has the keys. Confirmed in the game.
 - The phone camera's prompts show those keys: the middle button for the light, the wheel for the zoom.
-  Not tried in game.
+  Confirmed in the game.
 
 ### 0.10.5
 
