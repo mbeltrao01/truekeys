@@ -6,9 +6,9 @@
 /// VIEWFINDER_TAKE_PHOTO, GAME_MENU_UP, GAME_MENU_DOWN.
 const READS: [usize; 3] = [VIEWFINDER, 0x1AD, 0x1AE];
 const VIEWFINDER: usize = 0x02F;
-/// TOGGLE_HOLSTER and OPEN_WHEEL_MENU, both on Tab (a tap draws a weapon), and RELOAD and DETONATE,
-/// on T: with `[phone_camera]` in front they are let go.
-pub const LET_GO: [usize; 4] = [0x048, 0x04A, 0x059, 0x05B];
+/// TOGGLE_HOLSTER and OPEN_WHEEL_MENU, both on Tab: with `[phone_camera]` in front they are let go,
+/// or a tap draws a weapon.
+pub const LET_GO: [usize; 2] = [0x048, 0x04A];
 /// How long all are read before it counts: as the phone opens or closes, the game reads nearly
 /// every action for about half a second.
 const STEADY_MS: u64 = 700;
@@ -65,18 +65,14 @@ mod tests {
     #[test]
     fn the_light_has_a_key_of_its_own() {
         let name = |id: usize| include_str!("../../../data/actions.tsv").lines().find(|l| l.starts_with(&alloc::format!("{id:#05x}\t"))).unwrap().trim_end().rsplit("INPUT_").next().unwrap();
-        assert_eq!(LET_GO.map(name), ["TOGGLE_HOLSTER", "OPEN_WHEEL_MENU", "RELOAD", "DETONATE"]);
+        assert_eq!(LET_GO.map(name), ["TOGGLE_HOLSTER", "OPEN_WHEEL_MENU"]);
         for text in [include_str!("../../../config/truekeys.ini"), include_str!("../../../config/presets/mbeltrao01.ini")] {
             let (cfg, notes) = Config::parse(text);
             assert!(notes.is_empty(), "{notes:?}");
             assert!(cfg.keybind.iter().any(|(a, k)| a == "GAME_MENU_TAB_LEFT" && *k == 0x7C));
             let chain = cfg.with_layer(cfg.chain("foot", false), "phone_camera");
             let keys = |code| cfg.lookup(&chain, code).unwrap_or_default().iter().filter_map(|t| if let crate::config::What::Key(k) = t.what { Some(k) } else { None }).collect::<alloc::vec::Vec<_>>();
-            assert_eq!((keys(0x54), keys(0x09)), (alloc::vec![0x7C], alloc::vec![]), "T, not Tab");
-            // What T does natively on foot is let go meanwhile.
-            for (a, _) in cfg.keybind.iter().filter(|(_, k)| *k == 0x54) {
-                assert!(LET_GO.map(name).contains(&a.as_str()) || matches!(a.as_str(), "TAG_TARGET" | "MELEE_GRAPPLE_RELEASE" | "VEH_RELOAD"), "{a}");
-            }
+            assert_eq!((keys(0x04), keys(0x09)), (alloc::vec![0x7C], alloc::vec![]), "the middle button, not Tab");
         }
     }
 
