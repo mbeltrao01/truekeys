@@ -86,6 +86,12 @@ impl HelpTab {
                 point(ui, tr("Before every save, the app keeps a copy of the old keys. You can always go back."));
             });
             self.trouble(ui, shared, bindings);
+            card(ui, "Key pictures in the game", |ui| {
+                point(ui, tr("The key on its own: just press it."));
+                point(ui, tr("The key with an arrow pointing down at a line: hold it."));
+                point(ui, tr("The key with 2x: double tap it."));
+                point(ui, tr("The pictures follow your keys: change a key and the game shows the new one."));
+            });
             card(ui, "Words used here", |ui| {
                 for (w, what) in [
                     (tr("Situation"), tr("What your character is doing: on foot, aiming, driving, flying…")),

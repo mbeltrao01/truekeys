@@ -21,6 +21,8 @@ take what it looks icons up by: the class names (`platform_xbsx.input_icons.Main
     for a player who walks with those (AZERTY), which the runtime swaps the game's numbers for;
   - extra pictures, `Main_Button_2000`...: a prompt standing for more than one key (the scroll
     wheel);
+  - `Main_Button_<6000 + i>` and `<7000 + i>`: keycap i with a mark for a hold and for a double
+    press, for a function the player's keys do that way;
   - the keycaps, `Main_Button_<1000 + i>` for keycap i of assets/keycaps/glyphs.bin (Kenney keyboard &
     mouse, our numpad): the runtime swaps a prompt's pad icon numbers for these.
 * The movie (header, bitmaps, shapes, sprites, exports, symbol classes) is written from the
@@ -95,6 +97,9 @@ ZQSD_BASE = 5000
 WALK_LETTERS = {12: ['W'], 13: ['S'], 14: ['A'], 15: ['D'], 17: ['W', 'ASD'], 18: ['W', 'S'], 19: ['A', 'D'],
                 20: ['W', 'ASD'], 58: ['W', 'ASD']}
 ZQSD = {'W': 'Z', 'A': 'Q'}
+# The keycaps marked for the way to press them (crates/runtime/src/icons.rs: keycap_icon), by keycap
+# number: held (an arrow pressing down on a line), and pressed twice (2x).
+HOLD_BASE, DOUBLE_BASE = 6000, 7000
 # Every icon number the game's library has (Main's statics), in order.
 GAME_ICONS = sorted(list(PAD) + STICKS)
 
@@ -308,6 +313,41 @@ def relabel(im, n, swaps, keycaps_dir):
     return im
 
 
+def press_badge(kind, glyphs):
+    """The round mark for a hold or a double press, 32 px (drawn large, then scaled down)."""
+    k = 8
+    im = Image.new('RGBA', (32 * k, 32 * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    white, dark = (255, 255, 255, 255), (24, 24, 28, 255)
+    d.ellipse((0, 0, 32 * k - 1, 32 * k - 1), fill=white)
+    d.ellipse((2 * k, 2 * k, 30 * k - 1, 30 * k - 1), fill=dark)
+    if kind == 'hold':
+        d.rectangle((14 * k, 6 * k, 18 * k, 14 * k), fill=white)
+        d.polygon([(8.5 * k, 13 * k), (23.5 * k, 13 * k), (16 * k, 21 * k)], fill=white)
+        d.rectangle((8.5 * k, 22.5 * k, 23.5 * k, 25.5 * k), fill=white)
+    else:
+        x = 5.5 * k
+        for name, h, bottom in (('2', 15, 23.5), ('X', 10.5, 23.5)):
+            m = letter_mask(Image.open(os.path.join(glyphs, name + '.png')))
+            w, h = round(9.5 * k), round(h * k)
+            m = m.resize((w, h), Image.LANCZOS)
+            im.paste(Image.new('RGBA', (w, h), white), (round(x), round(bottom * k) - h), m)
+            x += w + 1.5 * k
+    return im.resize((32, 32), Image.LANCZOS)
+
+
+def marked(keycap, badge):
+    """A keycap, smaller and up to the left, with a mark on its lower right corner."""
+    out = Image.new('RGBA', (ICON, ICON), (0, 0, 0, 0))
+    im = keycap.crop(keycap.getbbox())
+    f = min(54 / im.width, 50 / im.height)
+    im = im.resize((round(im.width * f), round(im.height * f)), Image.LANCZOS)
+    # Low keys (Ctrl, Space) come down towards the mark, so the two stay together.
+    out.alpha_composite(im, (1 if im.width > 45 else 5, max(1, (50 - im.height) // 2)))
+    out.alpha_composite(badge, (ICON - 32, ICON - 32))
+    return out
+
+
 def pictures(glyphs, pack):
     """[(icon number, image, where it came from)] for every class of the library."""
     out = []
@@ -333,6 +373,7 @@ def pictures(glyphs, pack):
         if not os.path.exists(path):
             sys.exit(f'{path} missing')
         out.append((n, fit(bigger(solid(Image.open(path).convert('RGBA')))), f'Kenney {folder} {name}'))
+    badges = {kind: press_badge(kind, glyphs) for kind in ('hold', 'double')}
     keyboard = os.path.join(pack, 'Keyboard & Mouse')
     for n, name in EXTRA.items():
         if isinstance(name, dict) and 'stick' in name:
@@ -352,7 +393,12 @@ def pictures(glyphs, pack):
             img = Image.open(os.path.join(keyboard, name + '.png')).convert('RGBA')
         out.append((n, fit(bigger(solid(img))), f'Kenney Keyboard & Mouse {name}'))
     for i, name in enumerate(glyph_order(glyphs)):
-        out.append((KEYCAP_BASE + i, fit(Image.open(os.path.join(glyphs, f'{name}.png'))), f'keycap {name}'))
+        cap = fit(Image.open(os.path.join(glyphs, f'{name}.png')))
+        out.append((KEYCAP_BASE + i, cap, f'keycap {name}'))
+        if name.startswith('Wheel'):
+            continue   # a notch can't be held
+        out.append((HOLD_BASE + i, marked(cap, badges['hold']), f'keycap {name}, held'))
+        out.append((DOUBLE_BASE + i, marked(cap, badges['double']), f'keycap {name}, pressed twice'))
     return sorted(out, key=lambda e: e[0])
 
 
@@ -689,8 +735,9 @@ def main():
     for i, (_, img, _) in enumerate(pics):
         sheet.alpha_composite(img, ((i % 16) * 68 + 2, (i // 16) * 68 + 2))
     sheet.save(os.path.join(a.out, 'input_icons_truekeys.png'))
+    held = sum(HOLD_BASE <= n for n, _, _ in pics)
     print(f'{path}: {len(data)} bytes, {len(pics)} icon classes ({len(PAD)} pad, {len(STICKS)} stick, '
-          f'{len(pics) - len(PAD) - 3 * len(STICKS) - len(PLAYSTATION) - len(EXTRA) - len(WALK_LETTERS)} keycaps, '
+          f'{len(pics) - len(PAD) - 3 * len(STICKS) - len(PLAYSTATION) - len(EXTRA) - len(WALK_LETTERS) - held} keycaps, {held} marked hold or double, '
           f'{len(EXTRA)} extra, {2 * len(PAD_STICKS) + len(PLAYSTATION)} for a controller in use, '
           f'{len(WALK_LETTERS)} Z Q S D sticks)')
 

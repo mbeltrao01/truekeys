@@ -9,7 +9,7 @@
 
 use alloc::vec::Vec;
 
-use crate::config::{Config, Pad, What};
+use crate::config::{Config, Pad, Target, What};
 
 pub const KEYCAP_BASE: u32 = 1000;
 
@@ -214,32 +214,81 @@ fn spare(code: u16) -> bool {
     crate::config::is_spare(code)
 }
 
-/// The key the player presses for `action` (no `INPUT_`) in `state`: a key a section binds to it
+/// The library's keycaps with a mark for the way to press them (tools/build_icon_library.py), by
+/// keycap number: held, and pressed twice.
+pub const HOLD_BASE: u32 = 6000;
+pub const DOUBLE_BASE: u32 = 7000;
+
+/// How a key is pressed for an action. A tap (`short:`) counts as plain: that's what a bare keycap says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Press {
+    Plain,
+    Hold,
+    Double,
+}
+
+impl Press {
+    fn of(t: &Target) -> Press {
+        if t.hold {
+            Press::Hold
+        } else if t.double {
+            Press::Double
+        } else {
+            Press::Plain
+        }
+    }
+}
+
+/// The icon of keycap `i` pressed that way. Menus take a plain press (`marks` false: an older
+/// library, without the marked pictures).
+pub fn keycap_icon(i: usize, press: Press, action: &str, marks: bool) -> u32 {
+    let menu = ["FRONTEND_", "GAME_MENU_", "MAP_MENU_", "SHOP_"].iter().any(|p| action.starts_with(p));
+    let base = match press {
+        Press::Hold if marks && !menu => HOLD_BASE,
+        Press::Double if marks && !menu => DOUBLE_BASE,
+        _ => KEYCAP_BASE,
+    };
+    base + i as u32
+}
+
+/// The key of [`key_press_for_action`].
+pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+    key_press_for_action(cfg, state, action).map(|(key, _)| key)
+}
+
+/// The key the player presses for `action` (no `INPUT_`) in `state`, and how: a key a section binds to it
 /// (the state's own sections, then its aim and wheel layers), else the action's [native] key, or
 /// the key that presses that one when it is a spare key. None for an axis (a key pushes it the
 /// other way too): those keep the stick picture.
-pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
+pub fn key_press_for_action(cfg: &Config, state: &str, action: &str) -> Option<(u16, Press)> {
     // COVER is the pad's RB. In a vehicle its key opens the radio and never sends it; what answers
     // the prompt is RB's job there, shooting (issues 59, 64: the tractor's manure).
     if action == "COVER" && !matches!(state, "foot" | "menu") {
-        return primary(state, "RB").iter().find_map(|a| key_for_action(cfg, state, a));
+        return primary(state, "RB").iter().find_map(|a| key_press_for_action(cfg, state, a));
     }
     let plain = cfg.chain(state, false);
-    let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<u16> {
-        let mut best: Option<(bool, usize, usize, u16)> = None;
+    let hit = |keys: &[(u16, usize, usize)], want: &dyn Fn(&What) -> bool| -> Option<(u16, Press)> {
+        // A key that needs no special press first; on one key, the simplest press that does it.
+        let mut best: Option<(bool, Press, usize, usize, u16)> = None;
         for (order, &(code, si, bi)) in keys.iter().enumerate() {
             let targets = &cfg.sections[si].binds[bi].1;
-            if targets.iter().any(|t| want(&t.what)) {
-                let cand = (avoid(code), targets.len(), order, code);
-                if best.is_none_or(|b| (cand.0, cand.1, cand.2) < (b.0, b.1, b.2)) {
+            if let Some(press) = targets.iter().filter(|t| want(&t.what)).map(Press::of).min() {
+                let cand = (avoid(code), press, targets.len(), order, code);
+                if best.is_none_or(|b| cand < b) {
                     best = Some(cand);
                 }
             }
         }
-        best.map(|b| b.3)
+        best.map(|b| (b.4, b.1))
     };
     let chains = [plain.clone(), cfg.chain(state, true), cfg.with_wheel(plain)].map(|chain| deciding(cfg, &chain));
-    for keys in &chains {
+    let native = cfg.keybind.iter().find(|(n, _)| n == action).map(|&(_, k)| k);
+    for (i, keys) in chains.iter().enumerate() {
+        // The aim layer's key only works while aiming; a [native] key works then too (reload on T,
+        // and on R while aiming).
+        if i == 1 && native.is_some_and(|k| !spare(k)) {
+            continue;
+        }
         if hit(keys, &|w| matches!(w, What::Action(n, _, v) if n == action && *v < 0.0)).is_some() {
             return None;
         }
@@ -247,22 +296,22 @@ pub fn key_for_action(cfg: &Config, state: &str, action: &str) -> Option<u16> {
             return Some(k);
         }
     }
-    let native = cfg.keybind.iter().find(|(n, _)| n == action).map(|&(_, k)| k)?;
+    let native = native?;
     // The observation sequence keeps the passenger state. Mirror the
     // conditional wheel route for its zoom prompts, without relabelling
     // regular passenger controls or the player's custom wheel bindings.
     if state == "passenger" && action.starts_with("SNIPER_ZOOM_") {
         if let Some([up, down]) = cfg.binocular_keys(&cfg.chain(state, false)) {
             if native == up {
-                return Some(crate::config::WHEEL_UP);
+                return Some((crate::config::WHEEL_UP, Press::Plain));
             }
             if native == down {
-                return Some(crate::config::WHEEL_DOWN);
+                return Some((crate::config::WHEEL_DOWN, Press::Plain));
             }
         }
     }
     if !spare(native) {
-        return Some(native);
+        return Some((native, Press::Plain));
     }
     chains.iter().find_map(|keys| hit(keys, &|w| matches!(w, What::Key(k) if *k == native)))
 }
@@ -352,10 +401,10 @@ pub fn wheel_level_key(cfg: &Config, state: &str) -> Option<u16> {
 
 /// The key for `action` in the first state that has one (vehicles first, then on foot, then the
 /// rest): for a prompt whose action the current state doesn't bind.
-pub fn key_for_action_anywhere(cfg: &Config, action: &str) -> Option<u16> {
+pub fn key_press_anywhere(cfg: &Config, action: &str) -> Option<(u16, Press)> {
     ["car", "vehicle", "motorbike", "boat", "heli", "plane", "bicycle", "foot", "passenger", "menu"]
         .iter()
-        .find_map(|state| key_for_action(cfg, state, action))
+        .find_map(|state| key_press_for_action(cfg, state, action))
 }
 
 /// (Xbox icon number, keycap icon number) for every button with a key in `state`.
@@ -421,6 +470,37 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_prompt_says_how_to_press_its_key() {
+        let cfg = Config::parse(
+            "[native]\nF25 = QUICK_USE_ITEM\nF26 = SWITCH_CHARACTER\nF31 = DYNAMIC_REST_SCENARIO\nF21 = PICKUP\nF13 = FRONTEND_LB\n\
+             [foot]\nLAlt = key:F25 hold:key:F26\nLCtrl = double:key:F31\nTab = short:key:F21 hold:key:F13\nX = short:JUMP hold:JUMP\nB = hold:WHISTLE\nN = WHISTLE JUMP\n",
+        ).0;
+        let of = |action: &str| key_press_for_action(&cfg, "foot", action).map(|(k, p)| (crate::config::key_name(k), p)).unwrap();
+        assert_eq!(of("QUICK_USE_ITEM"), ("LAlt".into(), Press::Plain));
+        assert_eq!(of("SWITCH_CHARACTER"), ("LAlt".into(), Press::Hold));
+        assert_eq!(of("DYNAMIC_REST_SCENARIO"), ("LCtrl".into(), Press::Double));
+        assert_eq!(of("PICKUP"), ("Tab".into(), Press::Plain));
+        // Any press of X does it; of two keys, the one that needs no hold.
+        assert_eq!(of("JUMP"), ("X".into(), Press::Plain));
+        assert_eq!(of("WHISTLE"), ("N".into(), Press::Plain));
+
+        assert_eq!(keycap_icon(3, Press::Plain, "PICKUP", true), KEYCAP_BASE + 3);
+        assert_eq!(keycap_icon(3, Press::Hold, "SWITCH_CHARACTER", true), HOLD_BASE + 3);
+        assert_eq!(keycap_icon(3, Press::Double, "DYNAMIC_REST_SCENARIO", true), DOUBLE_BASE + 3);
+        // A menu's own key is a plain press; an older library has no marked pictures.
+        assert_eq!(keycap_icon(3, Press::Hold, "FRONTEND_LB", true), KEYCAP_BASE + 3);
+        assert_eq!(keycap_icon(3, Press::Hold, "SWITCH_CHARACTER", false), KEYCAP_BASE + 3);
+    }
+
+    #[test]
+    fn a_key_that_always_works_comes_before_the_aim_layers() {
+        let ini = "[native]\nT = RELOAD\nF16 = SWITCH_SHOULDER\n[foot]\nR = JUMP\n[aim : -]\nR = RELOAD\nX = key:F16\n";
+        let cfg = Config::parse(ini).0;
+        assert_eq!(key_for_action(&cfg, "foot", "RELOAD"), crate::config::key_code("T"));
+        assert_eq!(key_for_action(&cfg, "foot", "SWITCH_SHOULDER"), crate::config::key_code("X"));
+    }
 
     #[test]
     fn walk_stick_pictures_follow_the_layout() {
@@ -499,7 +579,7 @@ mod tests {
         assert_eq!(pool_pull_action("MOVE_DOWN_ONLY", false), None);
         assert_eq!(pool_pull_action("MOVE_UP_ONLY", true), None);
         // Nothing sends MINIGAME_POOL_SHOOT_UD: if a key ever does, its prompts should show that key.
-        assert_eq!(key_for_action_anywhere(&c, "MINIGAME_POOL_SHOOT_UD"), None);
+        assert_eq!(key_press_anywhere(&c, "MINIGAME_POOL_SHOOT_UD").map(|(k, _)| k), None);
         assert!(is_pool_cue_axis("MINIGAME_POOL_REPOSITION_CUE_BALL_UD") && is_pool_cue_axis("MINIGAME_POOL_REPOSITION_CUE_BALL_LR") && !is_pool_cue_axis("MINIGAME_POOL_SHOOT_UD"));
     }
 
@@ -582,7 +662,7 @@ mod tests {
     fn a_vehicle_action_has_its_key_from_another_state() {
         let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
         assert_eq!(key_for_action(&c, "foot", "VEH_ACCELERATE"), None);
-        assert_eq!(key_for_action_anywhere(&c, "VEH_ACCELERATE"), Some(0x57));
+        assert_eq!(key_press_anywhere(&c, "VEH_ACCELERATE").map(|(k, _)| k), Some(0x57));
     }
 
     #[test]

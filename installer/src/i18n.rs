@@ -784,6 +784,11 @@ const TABLE: &[(&str, &str)] = &[
     ("Middle", "Do meio"),
     ("For other moments: minigames, missions, other vehicles. Best left as they are.", "Para outros momentos: minigames, missões, outros veículos. Melhor deixar como estão."),
     ("Game folder, reinstall, uninstall", "Pasta do jogo, reinstalar, desinstalar"),
+    ("Key pictures in the game", "Ícones das teclas no jogo"),
+    ("The key on its own: just press it.", "Só a tecla: é só apertar."),
+    ("The key with an arrow pointing down at a line: hold it.", "A tecla com uma seta para baixo sobre um traço: segure."),
+    ("The key with 2x: double tap it.", "A tecla com 2x: dê dois toques rápidos."),
+    ("The pictures follow your keys: change a key and the game shows the new one.", "Os ícones seguem as suas teclas: mude uma tecla e o jogo mostra a nova."),
 ];
 
 #[cfg(test)]

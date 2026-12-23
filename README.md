@@ -24,6 +24,18 @@ Native keyboard & mouse controls for one console build of a game that PC hosts c
 
 On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cover it here.
 
+### 0.10.1
+
+Not tried in the game yet.
+
+- Button prompts say how to press the key: a function you have on a hold shows its keycap with an
+  arrow pressing down on a line, one on a double press with `2x`. In menus and for a tap the keycap
+  stays plain.
+- A prompt for an action with a key of its own and another one while aiming shows the one that
+  always works (Reload on `T`, and on `R` only while aiming, showed `R`).
+- Prompts follow keys changed while the game runs; they could keep showing the old key until the
+  next start.
+
 ### 0.10.0
 
 The app, made over so that nobody needs to know `truekeys.ini` to use it. The controls themselves

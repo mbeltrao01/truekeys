@@ -220,6 +220,8 @@ fn refresh(st: &mut State) {
             log::set_enabled(cfg.log || cfg.log_reads);
             st.cfg = cfg;
             set_walk_stick_icons(st);
+            // The keys may have moved: a prompt asks again.
+            st.caps.clear();
             changed = true;
         }
     }
@@ -340,6 +342,8 @@ pub unsafe fn install(base: usize) {
             PAD_PICTURES.store(lib.windows(class.len()).any(|w| w == class.as_bytes()), Ordering::Relaxed);
             let class = alloc::format!("Main_Button_{}", icons::ZQSD_BASE + 12);
             ZQSD_PICTURES.store(lib.windows(class.len()).any(|w| w == class.as_bytes()), Ordering::Relaxed);
+            let class = alloc::format!("Main_Button_{}", icons::HOLD_BASE);
+            PRESS_PICTURES.store(lib.windows(class.len()).any(|w| w == class.as_bytes()), Ordering::Relaxed);
             log::line(format_args!("library: {LIBRARY} loaded ({} bytes), {} keycaps", lib.len(), st.keycaps.len()));
         }
         Some(_) => log::line(format_args!("library: {LIBRARY} is not a movie; the game's is used")),
@@ -485,7 +489,7 @@ unsafe fn write_atm_amount_icons(text: &str, list: *mut u32) -> bool {
 
 /// The key the player presses for `action` now (in this state, else in any).
 fn key_now(st: &State, action: &str) -> Option<u16> {
-    icons::key_for_action(&st.cfg, st.state, action).or_else(|| icons::key_for_action_anywhere(&st.cfg, action))
+    icons::key_for_action(&st.cfg, st.state, action).or_else(|| icons::key_press_anywhere(&st.cfg, action).map(|(key, _)| key))
 }
 
 /// Axes whose prompt shows both keys side by side (negative, then positive): the stash's
@@ -531,6 +535,8 @@ static PAD_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::Atomic
 
 /// The library loaded has the Z Q S D stick pictures and Z + wheel (icons::ZQSD_BASE, EXTRA 2010).
 static ZQSD_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// The library loaded has the keycaps marked for a hold and a double press (icons::HOLD_BASE).
+static PRESS_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// What each left-stick icon with keys on it shows for the player's walk keys (icons::walk_sticks
 /// order; 0: the game's number), worked out when the settings are read.
 static WALK_STICK_ICONS: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
@@ -633,15 +639,22 @@ fn keycap_for(st: &mut State, action: &str, token: &str) -> Option<u32> {
     }
     // A key for the action in this state; else in any state (a minigame can take the player's
     // controls while its prompt is up: the rev ring asks for the car's accelerate in "foot").
-    let key = icons::key_for_action(&st.cfg, state, action).or_else(|| icons::key_for_action_anywhere(&st.cfg, action));
-    let cap = key.and_then(|k| st.keycaps.iter().position(|&c| c == k)).map(|i| icons::KEYCAP_BASE + i as u32);
+    let key = icons::key_press_for_action(&st.cfg, state, action).or_else(|| icons::key_press_anywhere(&st.cfg, action));
+    let marks = PRESS_PICTURES.load(Ordering::Relaxed);
+    let cap = key.and_then(|(k, press)| Some(icons::keycap_icon(st.keycaps.iter().position(|&c| c == k)?, press, action, marks)));
     if st.caps.len() > 2000 {
         st.caps.clear();
     }
     st.caps.insert((String::from(action), state), cap);
     if st.logged_tokens.len() < 300 && !st.logged_tokens.iter().any(|t| t == token) {
         st.logged_tokens.push(String::from(token));
-        let shown = key.map(crate::config::key_name).unwrap_or_else(|| String::from("-"));
+        let shown = key.map_or_else(|| String::from("-"), |(k, press)| {
+            crate::config::key_name(k) + match press {
+                icons::Press::Plain => "",
+                icons::Press::Hold => " (hold)",
+                icons::Press::Double => " (double)",
+            }
+        });
         log::line(format_args!("keycaps: token {token} ({action}) in {state} -> key {shown}, icon {cap:?}"));
     }
     cap
