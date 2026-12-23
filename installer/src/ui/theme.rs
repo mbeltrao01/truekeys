@@ -1,6 +1,7 @@
 //! The look: a dark theme with one blue accent and category colours for the keys, and a few
 //! drawing helpers the tabs share (cards, pills, primary buttons, section titles).
 
+use crate::i18n::tr;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, RichText, Stroke, TextStyle};
 
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x15, 0x1c);
@@ -97,7 +98,7 @@ pub fn card() -> egui::Frame {
 
 /// The main action of a view: filled with the accent.
 pub fn primary(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.to_string()).color(ACCENT_DARK).strong()).fill(ACCENT).stroke(Stroke::NONE).min_size(egui::vec2(88.0, 32.0))
+    egui::Button::new(RichText::new(tr(text).to_string()).color(ACCENT_DARK).strong()).fill(ACCENT).stroke(Stroke::NONE).min_size(egui::vec2(88.0, 32.0))
 }
 
 /// A quiet button: no fill until hovered.
@@ -107,14 +108,14 @@ pub fn ghost(text: impl Into<egui::WidgetText>) -> egui::Button<'static> {
 
 /// A button for a destructive action.
 pub fn danger(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.to_string()).color(BAD))
+    egui::Button::new(RichText::new(tr(text).to_string()).color(BAD))
 }
 
 /// A small coloured label with a dot, e.g. "Game running". Drawn at its own size (it never
 /// stretches to fill a row).
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     let font = FontId::proportional(13.0);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
+    let galley = ui.painter().layout_no_wrap(tr(text).to_string(), font, color);
     let size = egui::vec2(galley.size().x + 34.0, 26.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     let p = ui.painter();
@@ -126,16 +127,16 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
 
 /// A section title inside a card: bold text, with an optional muted note under it.
 pub fn title(ui: &mut egui::Ui, text: &str, note: Option<&str>) {
-    ui.label(RichText::new(text).size(16.0).strong().color(TEXT));
+    ui.label(RichText::new(tr(text)).size(16.0).strong().color(TEXT));
     if let Some(n) = note {
-        ui.label(RichText::new(n).color(MUTED).size(13.0));
+        ui.label(RichText::new(tr(n)).color(MUTED).size(13.0));
     }
     ui.add_space(4.0);
 }
 
 /// Muted helper text.
 pub fn muted(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(MUTED)
+    RichText::new(tr(&text.into())).color(MUTED)
 }
 
 /// A one-line setting row: label (and note) on the left, the control on the right.
@@ -143,9 +144,9 @@ pub fn row(ui: &mut egui::Ui, label: &str, note: Option<&str>, control: impl FnO
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(label).color(TEXT));
+            ui.label(RichText::new(tr(label)).color(TEXT));
             if let Some(n) = note {
-                ui.label(RichText::new(n).color(FAINT).size(12.0));
+                ui.label(RichText::new(tr(n)).color(FAINT).size(12.0));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control);

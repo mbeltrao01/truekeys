@@ -4,6 +4,7 @@
 //! key; drag a key onto another to swap them. Save writes the game's truekeys.ini (safely, see
 //! app::engine).
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
@@ -356,7 +357,7 @@ impl BindingsTab {
         let active_id = active.as_ref().map(|a| a.0.clone()).unwrap_or_default();
         let mut pick: Option<String> = None;
         egui::ComboBox::from_id_salt("preset-menu").width(230.0).height(420.0).selected_text(RichText::new(shown).color(theme::TEXT)).show_ui(ui, |ui| {
-            ui.label(RichText::new("YOUR PRESETS").size(11.0).color(theme::FAINT));
+            ui.label(RichText::new(tr("YOUR PRESETS")).size(11.0).color(theme::FAINT));
             if shared.profiles.list.is_empty() {
                 ui.label(theme::muted("None yet"));
             }
@@ -367,7 +368,7 @@ impl BindingsTab {
                 }
             }
             ui.separator();
-            ui.label(RichText::new("BUILT IN").size(11.0).color(theme::FAINT));
+            ui.label(RichText::new(tr("BUILT IN")).size(11.0).color(theme::FAINT));
             for p in presets::PRESETS {
                 let id = format!("builtin:{}", p.id);
                 if ui.selectable_label(active_id == id, p.label).on_hover_text(p.description).clicked() {
@@ -375,16 +376,16 @@ impl BindingsTab {
                 }
             }
             ui.separator();
-            if ui.selectable_label(false, "Save as a new preset…").clicked() {
+            if ui.selectable_label(false, tr("Save as a new preset…")).clicked() {
                 self.save_as = Some(String::new());
             }
             ui.separator();
-            if ui.selectable_label(false, "Import a preset…").on_hover_text("Add a preset someone shared (a .ini file). You can also drop the file on this window.").clicked() {
+            if ui.selectable_label(false, tr("Import a preset…")).on_hover_text(tr("Add a preset someone shared (a .ini file). You can also drop the file on this window.")).clicked() {
                 if let Some(path) = rfd::FileDialog::new().add_filter("truekeys preset", &["ini", "txt"]).pick_file() {
                     self.open_import(&path, shared);
                 }
             }
-            if ui.selectable_label(false, "Export to share…").on_hover_text("Save the bindings shown here as a file to share. Anyone can import it, on any truekeys version.").clicked() {
+            if ui.selectable_label(false, tr("Export to share…")).on_hover_text(tr("Save the bindings shown here as a file to share. Anyone can import it, on any truekeys version.")).clicked() {
                 export_dialog(shared, active.as_ref().map_or("My truekeys keys", |a| a.1.as_str()), self.ed.as_ref().map(|e| e.text.as_str()));
             }
         });
@@ -420,7 +421,7 @@ impl BindingsTab {
         let mut cancel = false;
         let m = egui::Modal::new(egui::Id::new("import")).frame(egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0_f32, theme::LINE)).corner_radius(14).inner_margin(20)).show(ctx, |ui| {
             ui.set_width(540.0);
-            ui.label(RichText::new("Import a preset").size(18.0).strong());
+            ui.label(RichText::new(tr("Import a preset")).size(18.0).strong());
             let made = match (&inc.made_with, &inc.from) {
                 (Some(v), _) if v == share::VERSION => format!("Made with truekeys {v}, this version."),
                 (Some(v), _) => format!("Made with truekeys {v}. Brought up to this version's defaults: its own changes stay, newer default fixes come in."),
@@ -429,7 +430,7 @@ impl BindingsTab {
             };
             ui.label(theme::muted(made));
             ui.add_space(10.0);
-            ui.label(RichText::new("Name").color(theme::MUTED).size(13.0));
+            ui.label(RichText::new(tr("Name")).color(theme::MUTED).size(13.0));
             ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
             ui.add_space(10.0);
             let n = inc.changed_keys();
@@ -461,13 +462,13 @@ impl BindingsTab {
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 let ok = !name.trim().is_empty() && !shared.busy();
-                if ui.add_enabled(ok, theme::primary("Add and use")).on_hover_text("Add it to your presets and put it in the game").clicked() {
+                if ui.add_enabled(ok, theme::primary("Add and use")).on_hover_text(tr("Add it to your presets and put it in the game")).clicked() {
                     done = Some(true);
                 }
-                if ui.add_enabled(!name.trim().is_empty(), egui::Button::new("Add to my presets")).clicked() {
+                if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(tr("Add to my presets"))).clicked() {
                     done = Some(false);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr("Cancel")).clicked() {
                     cancel = true;
                 }
             });
@@ -503,10 +504,10 @@ impl BindingsTab {
             let mut done = None;
             let m = egui::Modal::new(egui::Id::new("save-as")).frame(egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0_f32, theme::LINE)).corner_radius(14).inner_margin(20)).show(ctx, |ui| {
                 ui.set_width(400.0);
-                ui.label(RichText::new("Save as a new preset").size(18.0).strong());
+                ui.label(RichText::new(tr("Save as a new preset")).size(18.0).strong());
                 ui.label(theme::muted("Your current bindings become a preset of your own. It's put in the game too."));
                 ui.add_space(10.0);
-                let r = ui.add(egui::TextEdit::singleline(name).hint_text("Driving, Southpaw, My keys…").desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
+                let r = ui.add(egui::TextEdit::singleline(name).hint_text(tr("Driving, Southpaw, My keys…")).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
                 r.request_focus();
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
@@ -514,7 +515,7 @@ impl BindingsTab {
                     if ui.add_enabled(ok, theme::primary("Save preset")).clicked() || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                         done = Some(true);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr("Cancel")).clicked() {
                         done = Some(false);
                     }
                 });
@@ -544,14 +545,14 @@ impl BindingsTab {
             let mut done = None;
             let m = egui::Modal::new(egui::Id::new("switch")).frame(egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0_f32, theme::LINE)).corner_radius(14).inner_margin(20)).show(ctx, |ui| {
                 ui.set_width(420.0);
-                ui.label(RichText::new("Switch preset?").size(18.0).strong());
+                ui.label(RichText::new(tr("Switch preset?")).size(18.0).strong());
                 ui.label(theme::muted("Your bindings have unsaved changes. Switching puts the other preset in the game and drops them."));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.add(theme::primary("Switch and drop changes")).clicked() {
                         done = Some(true);
                     }
-                    if ui.button("Keep editing").clicked() {
+                    if ui.button(tr("Keep editing")).clicked() {
                         done = Some(false);
                     }
                 });
@@ -578,22 +579,22 @@ impl BindingsTab {
     pub fn top_bar(&mut self, ui: &mut egui::Ui, shared: &mut Shared) {
         let Some(ed) = self.ed.as_mut() else { return };
         let dirty = ed.dirty();
-        let save = ui.add_enabled(dirty && !shared.busy(), theme::primary(if shared.busy() { "Saving…" } else { "Save" })).on_hover_text("Write truekeys.ini (Ctrl+S). A backup is taken first.");
-        if ui.add_enabled(!ed.redo.is_empty(), egui::Button::new("Redo")).on_hover_text("Ctrl+Y").clicked() {
+        let save = ui.add_enabled(dirty && !shared.busy(), theme::primary(if shared.busy() { "Saving…" } else { "Save" })).on_hover_text(tr("Write truekeys.ini (Ctrl+S). A backup is taken first."));
+        if ui.add_enabled(!ed.redo.is_empty(), egui::Button::new(tr("Redo"))).on_hover_text("Ctrl+Y").clicked() {
             ed.redo();
         }
-        if ui.add_enabled(!ed.undo.is_empty(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
+        if ui.add_enabled(!ed.undo.is_empty(), egui::Button::new(tr("Undo"))).on_hover_text("Ctrl+Z").clicked() {
             ed.undo();
         }
         if dirty {
-            ui.label(RichText::new("Unsaved changes").color(theme::WARN).size(13.0));
+            ui.label(RichText::new(tr("Unsaved changes")).color(theme::WARN).size(13.0));
         }
         if save.clicked() {
             self.save(shared);
         }
         ui.add_space(6.0);
         self.preset_menu(ui, shared);
-        ui.label(RichText::new("Preset").color(theme::FAINT).size(13.0));
+        ui.label(RichText::new(tr("Preset")).color(theme::FAINT).size(13.0));
     }
 
     pub fn ui(&mut self, ctx: &egui::Context, shared: &mut Shared) {
@@ -706,11 +707,11 @@ impl BindingsTab {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let n = ed.warnings.len();
                 let (text, color) = if n == 0 { ("No issues".to_string(), theme::GOOD) } else { (format!("{n} issue{}", if n == 1 { "" } else { "s" }), theme::WARN) };
-                if theme::pill(ui, &text, color).interact(Sense::click()).on_hover_text("Show the issues").clicked() {
+                if theme::pill(ui, &text, color).interact(Sense::click()).on_hover_text(tr("Show the issues")).clicked() {
                     self.drawer = Drawer::Issues;
                     self.drawer_open = true;
                 }
-                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search actions or keys").desired_width(240.0).margin(egui::vec2(10.0, 6.0)));
+                ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search actions or keys")).desired_width(240.0).margin(egui::vec2(10.0, 6.0)));
             });
         });
         // Banners: what waits for the game to close; a change made outside the app.
@@ -724,10 +725,10 @@ impl BindingsTab {
             ui.add_space(8.0);
             let mut reload = false;
             banner(ui, theme::WARN, "truekeys.ini was changed outside the app while you had unsaved changes here.", Some(&mut |ui: &mut egui::Ui| {
-                if ui.button("Keep mine").clicked() {
+                if ui.button(tr("Keep mine")).clicked() {
                     self.outside_change = false;
                 }
-                if ui.button("Load the file").clicked() {
+                if ui.button(tr("Load the file")).clicked() {
                     reload = true;
                 }
             }));
@@ -749,16 +750,16 @@ impl BindingsTab {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     let (r, p) = ui.allocate_painter(egui::vec2(10.0, 10.0), Sense::hover());
                     p.rect_filled(r.rect, CornerRadius::same(3), cat_color(c));
-                    ui.label(RichText::new(c.name()).color(theme::MUTED).size(12.0));
+                    ui.label(RichText::new(tr(c.name())).color(theme::MUTED).size(12.0));
                 });
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let (r, p) = ui.allocate_painter(egui::vec2(10.0, 10.0), Sense::hover());
                 p.circle_filled(r.rect.center(), 3.5, theme::ACCENT);
-                ui.label(RichText::new("Changed from the default").color(theme::MUTED).size(12.0));
+                ui.label(RichText::new(tr("Changed from the default")).color(theme::MUTED).size(12.0));
             });
-            ui.label(RichText::new("Faded label: comes from a parent section").color(theme::FAINT).size(12.0));
+            ui.label(RichText::new(tr("Faded label: comes from a parent section")).color(theme::FAINT).size(12.0));
         });
     }
 
@@ -835,7 +836,7 @@ impl BindingsTab {
         self.drag_ghost(ui);
         if !numpad_used {
             ui.add_space(6.0);
-            ui.checkbox(&mut self.show_numpad, RichText::new("Show the numpad").color(theme::MUTED).size(12.0));
+            ui.checkbox(&mut self.show_numpad, RichText::new(tr("Show the numpad")).color(theme::MUTED).size(12.0));
         }
     }
 
@@ -1023,7 +1024,7 @@ impl BindingsTab {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(theme::ghost(RichText::new(if self.drawer_open { "Hide" } else { "Show" }).color(theme::MUTED))).clicked() {
+                        if ui.add(theme::ghost(RichText::new(tr(if self.drawer_open { "Hide" } else { "Show" })).color(theme::MUTED))).clicked() {
                             self.drawer_open = !self.drawer_open;
                         }
                     });
@@ -1060,19 +1061,19 @@ impl BindingsTab {
                 theme::pill(ui, "Changed", theme::ACCENT);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(changed, egui::Button::new("Reset to default")).clicked() {
+                if ui.add_enabled(changed, egui::Button::new(tr("Reset to default"))).clicked() {
                     let default = Doc::parse(crate::editor::default_ini());
                     ed.edit(shared, |d| ops::reset_key(d, &default, state.id, &key));
                 }
                 let has = slot.controls.iter().any(|c| !c.blocked);
-                if ui.add_enabled(has, egui::Button::new("Unbind key")).clicked() {
+                if ui.add_enabled(has, egui::Button::new(tr("Unbind key"))).clicked() {
                     ed.edit(shared, |d| ops::clear_key(d, state.id, &key));
                 }
-                if ui.add_enabled(has, egui::Button::new("Move to another key…")).clicked() {
+                if ui.add_enabled(has, egui::Button::new(tr("Move to another key…"))).clicked() {
                     self.capture = Some(Capture::WholeKey { from: key.clone() });
                     self.capture_mods = egui::Modifiers::NONE;
                 }
-                if ui.add(theme::primary("Add action…")).on_hover_text("Give this key another action here").clicked() {
+                if ui.add(theme::primary("Add action…")).on_hover_text(tr("Give this key another action here")).clicked() {
                     self.picker = Some(Picker { key: key.clone(), query: String::new(), to: AddTo::Section, unnamed: false, focus: true });
                 }
             });
@@ -1125,11 +1126,11 @@ impl BindingsTab {
                             ui.add_space(150.0); // where the buttons appear: the tags stay put
                         }
                         if editable && show_buttons {
-                            if ui.add(egui::Button::new(RichText::new("Remove").size(12.5))).on_hover_text(remove_hint(row)).clicked() {
+                            if ui.add(egui::Button::new(RichText::new(tr("Remove")).size(12.5))).on_hover_text(remove_hint(row)).clicked() {
                                 let (r2, k) = (row.clone(), key.clone());
                                 ed.edit(shared, |d| ops::remove_row(d, state.id, &k, &r2));
                             }
-                            if ui.add(egui::Button::new(RichText::new("Move…").size(12.5))).on_hover_text("Then press the key or mouse button it should go to").clicked() {
+                            if ui.add(egui::Button::new(RichText::new(tr("Move…")).size(12.5))).on_hover_text(tr("Then press the key or mouse button it should go to")).clicked() {
                                 self.capture = Some(Capture::Row { row: row.clone(), from: key.clone() });
                                 self.capture_mods = egui::Modifiers::NONE;
                             }
@@ -1160,11 +1161,11 @@ impl BindingsTab {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     ui.add_space(6.0);
                                     let one = model::Row { kind: model::RowKind::Action(a.clone()), src: row.src.clone(), when: row.when.clone(), cat: row.cat };
-                                    if ui.add(egui::Button::new(RichText::new("Remove").size(12.0))).on_hover_text(remove_hint(&one)).clicked() {
+                                    if ui.add(egui::Button::new(RichText::new(tr("Remove")).size(12.0))).on_hover_text(remove_hint(&one)).clicked() {
                                         let k = key.clone();
                                         ed.edit(shared, |d| ops::remove_row(d, state.id, &k, &one));
                                     }
-                                    if ui.add(egui::Button::new(RichText::new("Move…").size(12.0))).on_hover_text("Then press the key or mouse button it should go to").clicked() {
+                                    if ui.add(egui::Button::new(RichText::new(tr("Move…")).size(12.0))).on_hover_text(tr("Then press the key or mouse button it should go to")).clicked() {
                                         self.capture = Some(Capture::Row { row: one.clone(), from: key.clone() });
                                         self.capture_mods = egui::Modifiers::NONE;
                                     }
@@ -1190,7 +1191,7 @@ impl BindingsTab {
         let Some(ed) = self.ed.as_ref() else { return };
         if ed.warnings.is_empty() {
             ui.add_space(8.0);
-            ui.label(RichText::new("No issues: every key and action is one truekeys understands, nothing clashes, and everything the game needs has a key.").color(theme::GOOD));
+            ui.label(RichText::new(tr("No issues: every key and action is one truekeys understands, nothing clashes, and everything the game needs has a key.")).color(theme::GOOD));
             return;
         }
         let warnings = ed.warnings.clone();
@@ -1204,7 +1205,7 @@ impl BindingsTab {
                 p.circle_filled(r.rect.center(), 3.5, color);
                 ui.label(RichText::new(&w.text).color(theme::TEXT));
                 if let Some(sid) = w.state {
-                    if ui.add(theme::ghost(RichText::new("Show").color(theme::ACCENT))).clicked() {
+                    if ui.add(theme::ghost(RichText::new(tr("Show")).color(theme::ACCENT))).clicked() {
                         if let Some(s) = model::state(sid) {
                             self.state = s;
                         }
@@ -1221,8 +1222,8 @@ impl BindingsTab {
     fn changes_panel(&mut self, ui: &mut egui::Ui) {
         let Some(ed) = self.ed.as_ref() else { return };
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.changes_vs_default, false, "Unsaved changes");
-            ui.selectable_value(&mut self.changes_vs_default, true, "Everything changed from the default");
+            ui.selectable_value(&mut self.changes_vs_default, false, tr("Unsaved changes"));
+            ui.selectable_value(&mut self.changes_vs_default, true, tr("Everything changed from the default"));
         });
         ui.add_space(6.0);
         let (a, b) = if self.changes_vs_default { (crate::editor::default_ini(), ed.text.as_str()) } else { (ed.base.as_str(), ed.text.as_str()) };
@@ -1263,9 +1264,9 @@ impl BindingsTab {
             ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(170));
             let card = Rect::from_center_size(rect.center(), Vec2::new(460.0, 150.0));
             ui.painter().rect(card, CornerRadius::same(14), theme::RAISED, Stroke::new(1.0_f32, theme::ACCENT), egui::StrokeKind::Inside);
-            ui.painter().text(card.center() - Vec2::new(0.0, 28.0), egui::Align2::CENTER_CENTER, "Press a key or mouse button", egui::FontId::proportional(20.0), theme::TEXT);
+            ui.painter().text(card.center() - Vec2::new(0.0, 28.0), egui::Align2::CENTER_CENTER, tr("Press a key or mouse button"), egui::FontId::proportional(20.0), theme::TEXT);
             ui.painter().text(card.center() + Vec2::new(0.0, 6.0), egui::Align2::CENTER_CENTER, &what, egui::FontId::proportional(13.5), theme::MUTED);
-            ui.painter().text(card.center() + Vec2::new(0.0, 40.0), egui::Align2::CENTER_CENTER, "Esc cancels", egui::FontId::proportional(12.0), theme::FAINT);
+            ui.painter().text(card.center() + Vec2::new(0.0, 40.0), egui::Align2::CENTER_CENTER, tr("Esc cancels"), egui::FontId::proportional(12.0), theme::FAINT);
             let _ = resp;
         });
         // What was pressed?
@@ -1332,7 +1333,7 @@ impl BindingsTab {
                 ui.label(theme::muted(format!("in {}", state.label)));
             });
             ui.add_space(8.0);
-            let edit = ui.add(egui::TextEdit::singleline(&mut pk.query).hint_text("Search: jump, reload, horn, map zoom…").desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
+            let edit = ui.add(egui::TextEdit::singleline(&mut pk.query).hint_text(tr("Search: jump, reload, horn, map zoom…")).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
             if pk.focus {
                 edit.request_focus();
                 pk.focus = false;
@@ -1340,10 +1341,10 @@ impl BindingsTab {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(theme::muted("Add it as"));
-                ui.selectable_value(&mut pk.to, AddTo::Section, "This state, live").on_hover_text(format!("Goes in [{}]: works at once, also while the game runs.", state.sections[0]));
-                ui.selectable_value(&mut pk.to, AddTo::Native, "Native key").on_hover_text("The game's own binding: its prompts show this key. Applies when the game starts; each action has one native key.");
+                ui.selectable_value(&mut pk.to, AddTo::Section, tr("This state, live")).on_hover_text(format!("Goes in [{}]: works at once, also while the game runs.", state.sections[0]));
+                ui.selectable_value(&mut pk.to, AddTo::Native, tr("Native key")).on_hover_text("The game's own binding: its prompts show this key. Applies when the game starts; each action has one native key.");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut pk.unnamed, RichText::new("Show unnamed and unusable actions").color(theme::MUTED).size(12.0));
+                    ui.checkbox(&mut pk.unnamed, RichText::new(tr("Show unnamed and unusable actions")).color(theme::MUTED).size(12.0));
                 });
             });
             ui.add_space(6.0);
@@ -1404,7 +1405,7 @@ impl BindingsTab {
                             });
                         });
                         if a.control == actions::GameControl::None {
-                            ui.label(RichText::new("No control in this game: a key bound to it does nothing.").color(theme::WARN).size(12.0));
+                            ui.label(RichText::new(tr("No control in this game: a key bound to it does nothing.")).color(theme::WARN).size(12.0));
                         }
                         if !a.purpose.is_empty() {
                             ui.label(RichText::new(&a.purpose).color(theme::MUTED).size(12.5));
@@ -1421,7 +1422,7 @@ impl BindingsTab {
                 }
             });
             ui.add_space(8.0);
-            if ui.button("Cancel").clicked() {
+            if ui.button(tr("Cancel")).clicked() {
                 close = true;
             }
         });
@@ -1479,7 +1480,7 @@ impl BindingsTab {
                 ui.set_width(ui.available_width());
                 theme::title(ui, "Files", Some("Your bindings as a truekeys.ini file."));
                 theme::row(ui, "A truekeys.ini file", Some("Open one, or save yours elsewhere."), |ui| {
-                    if ui.button("Export…").clicked() {
+                    if ui.button(tr("Export…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new().set_file_name("truekeys.ini").save_file() {
                             match std::fs::write(&path, &ed.text) {
                                 Ok(()) => shared.toast(format!("Exported to {}.", path.display()), true),
@@ -1487,7 +1488,7 @@ impl BindingsTab {
                             }
                         }
                     }
-                    if ui.button("Open…").clicked() {
+                    if ui.button(tr("Open…")).clicked() {
                         if let Some(path) = rfd::FileDialog::new().add_filter("truekeys.ini", &["ini", "txt"]).pick_file() {
                             match crate::app::files::read_text(&path) {
                                 Some(t) => {

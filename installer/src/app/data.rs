@@ -39,6 +39,8 @@ pub struct Settings {
     /// seconds). The text waits in `pending.ini`.
     pub pending_label: String,
     pub pending_since: u64,
+    /// The app's language: auto (the system's), en or pt.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -53,6 +55,7 @@ impl Default for Settings {
             active_profile: String::new(),
             pending_label: String::new(),
             pending_since: 0,
+            language: "auto".into(),
         }
     }
 }
@@ -86,6 +89,7 @@ impl Settings {
                 "active_profile" => s.active_profile = v.to_string(),
                 "pending_label" => s.pending_label = v.to_string(),
                 "pending_since" => s.pending_since = v.parse().unwrap_or(0),
+                "language" if ["auto", "en", "pt"].contains(&v) => s.language = v.to_string(),
                 _ => {}
             }
         }
@@ -97,7 +101,7 @@ impl Settings {
         format!(
             "# truekeys app settings (the app rewrites this file)\n\
              game_folder = {}\nverify_swap = {}\nauto_rollback = {}\nbackups_keep = {}\n\
-             cycle_hotkey = {}\npanic_hotkey = {}\nactive_profile = {}\npending_label = {}\npending_since = {}\n",
+             cycle_hotkey = {}\npanic_hotkey = {}\nactive_profile = {}\npending_label = {}\npending_since = {}\nlanguage = {}\n",
             self.game_folder,
             b(self.verify_swap),
             b(self.auto_rollback),
@@ -106,7 +110,8 @@ impl Settings {
             self.panic_hotkey,
             self.active_profile,
             self.pending_label.replace(['\r', '\n'], " "),
-            self.pending_since
+            self.pending_since,
+            self.language
         )
     }
 
@@ -149,11 +154,14 @@ mod tests {
         s.game_folder = r"C:\Games\GTA6".into();
         s.auto_rollback = false;
         s.backups_keep = 20;
+        s.language = "pt".into();
         s.pending_label = "Driving\n(native part)".into();
         let back = Settings::parse(&s.text());
         assert_eq!(back.game_folder, s.game_folder);
         assert!(!back.auto_rollback);
         assert_eq!(back.backups_keep, 20);
+        assert_eq!(back.language, "pt");
+        assert_eq!(Settings::parse("language = xx\n").language, "auto");
         assert_eq!(back.pending_label, "Driving (native part)");
         let odd = Settings::parse("backups_keep = 1\nverify_swap = maybe\nnonsense\n");
         assert_eq!(odd.backups_keep, 5);

@@ -1,5 +1,6 @@
 //! The Install tab: pick the game folder, install, update or uninstall truekeys.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -12,7 +13,7 @@ use crate::pengvin;
 /// A status in words, and whether it is good news.
 pub fn describe(s: &Status) -> (String, bool) {
     let Some(game) = &s.game else {
-        return ("No supported game exe in this folder. Pick the folder that has the game's .exe.".into(), false);
+        return (tr("No supported game exe in this folder. Pick the folder that has the game's .exe.").into(), false);
     };
     let game = core::file_name(game);
     let pengvin = match (s.pengvin(), s.vodka) {
@@ -115,7 +116,7 @@ impl InstallTab {
 
         super::page(ui, 720.0, |ui| {
             super::logo::show(ui, super::logo::Kind::Install);
-            ui.label(RichText::new("Install truekeys").size(22.0).strong());
+            ui.label(RichText::new(tr("Install truekeys")).size(22.0).strong());
             ui.label(theme::muted("Native keyboard and mouse controls. Pick the game folder (the one with the game's .exe), then install. Start the game the way you always do."));
             ui.add_space(12.0);
 
@@ -124,12 +125,12 @@ impl InstallTab {
                 theme::title(ui, "Game folder", None);
                 ui.horizontal(|ui| {
                     let w = ui.available_width() - 100.0;
-                    let edit = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.folder).hint_text("The folder with the game's .exe").desired_width(w).margin(egui::vec2(8.0, 6.0)));
+                    let edit = ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.folder).hint_text(tr("The folder with the game's .exe")).desired_width(w).margin(egui::vec2(8.0, 6.0)));
                     if edit.lost_focus() && !self.folder.trim().is_empty() {
                         self.run(Job::Inspect, &ctx);
                     }
-                    if ui.add_enabled(!busy, egui::Button::new("Browse…").min_size(egui::vec2(92.0, 30.0))).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().set_title("The game folder").pick_folder() {
+                    if ui.add_enabled(!busy, egui::Button::new(tr("Browse…")).min_size(egui::vec2(92.0, 30.0))).clicked() {
+                        if let Some(p) = rfd::FileDialog::new().set_title(tr("The game folder")).pick_folder() {
                             self.folder = p.display().to_string();
                             self.log.clear();
                             self.run(Job::Inspect, &ctx);
@@ -197,7 +198,7 @@ impl InstallTab {
                 if ui.add_enabled(!busy && can_install, theme::primary(label).min_size(egui::vec2(140.0, 36.0))).clicked() {
                     self.run(Job::Install, &ctx);
                 }
-                if ui.add_enabled(!busy && installed, egui::Button::new("Uninstall").min_size(egui::vec2(110.0, 36.0))).clicked() {
+                if ui.add_enabled(!busy && installed, egui::Button::new(tr("Uninstall")).min_size(egui::vec2(110.0, 36.0))).clicked() {
                     self.run(Job::Uninstall, &ctx);
                 }
             });
@@ -224,6 +225,6 @@ fn status_line(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     ui.horizontal_top(|ui| {
         let (r, p) = ui.allocate_painter(egui::vec2(10.0, 18.0), egui::Sense::hover());
         p.circle_filled(egui::pos2(r.rect.center().x, r.rect.top() + 9.0), 4.0, color);
-        ui.add(egui::Label::new(RichText::new(text).color(theme::TEXT)).wrap());
+        ui.add(egui::Label::new(RichText::new(tr(text)).color(theme::TEXT)).wrap());
     });
 }

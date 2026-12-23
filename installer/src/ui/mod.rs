@@ -7,6 +7,7 @@ pub mod logo;
 pub mod settings;
 pub mod theme;
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -78,12 +79,12 @@ impl Shared {
     /// `profile`: the profile this applies, which becomes the active one.
     pub fn apply(&mut self, text: String, label: &str, profile: Option<String>) {
         if self.job.is_some() {
-            self.toast("Wait a moment: the last save isn't finished.", false);
+            self.toast(tr("Wait a moment: the last save isn't finished."), false);
             return;
         }
         let folder = self.settings.game_folder.trim();
         if folder.is_empty() {
-            self.toast("Choose the game folder first (Install tab).", false);
+            self.toast(tr("Choose the game folder first (Install tab)."), false);
             return;
         }
         let req = Request {
@@ -227,7 +228,7 @@ impl Shared {
         if self.was_running != Some(self.running) {
             let first = self.was_running.is_none();
             if !first {
-                self.toast(if self.running { "The game started." } else { "The game closed." }, true);
+                self.toast(tr(if self.running { "The game started." } else { "The game closed." }), true);
             }
             self.was_running = Some(self.running);
             if !self.running {
@@ -349,6 +350,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
         theme::apply(&cc.egui_ctx);
         let shared = Shared::new(&cc.egui_ctx);
+        crate::i18n::set(&shared.settings.language);
         // First start: install first. Afterwards the bindings are what people come back for.
         let tab = if shared.settings.game_folder.is_empty() { Tab::Install } else { Tab::Bindings };
         #[allow(unused_mut)]
@@ -398,7 +400,7 @@ impl App {
             logo::show(ui, logo::Kind::Bar).on_hover_text(format!("truekeys {}", env!("CARGO_PKG_VERSION")));
             ui.add_space(16.0);
             for (tab, name) in [(Tab::Install, "Install"), (Tab::Bindings, "Bindings"), (Tab::Settings, "Settings")] {
-                if tab_button(ui, name, self.tab == tab).clicked() {
+                if tab_button(ui, tr(name), self.tab == tab).clicked() {
                     self.tab = tab;
                 }
             }
@@ -410,7 +412,7 @@ impl App {
                 }
                 let folder = !self.shared.settings.game_folder.trim().is_empty();
                 if self.shared.running {
-                    theme::pill(ui, "Game running", theme::GOOD).on_hover_text("Saved changes go live in the game within a second.");
+                    theme::pill(ui, "Game running", theme::GOOD).on_hover_text(tr("Saved changes go live in the game within a second."));
                 } else if folder {
                     theme::pill(ui, "Game closed", theme::FAINT);
                 } else {
@@ -438,7 +440,7 @@ impl App {
         }
         egui::Modal::new(egui::Id::new("confirm-close")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.label(RichText::new("Save your changes?").size(18.0).strong());
+            ui.label(RichText::new(tr("Save your changes?")).size(18.0).strong());
             ui.add_space(4.0);
             ui.label(theme::muted("Your bindings have changes that aren't in truekeys.ini yet."));
             ui.add_space(14.0);
@@ -448,12 +450,12 @@ impl App {
                     self.closing = true;
                     self.confirm_close = false;
                 }
-                if ui.button("Close without saving").clicked() {
+                if ui.button(tr("Close without saving")).clicked() {
                     self.closing = true;
                     self.confirm_close = false;
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                if ui.button("Keep editing").clicked() {
+                if ui.button(tr("Keep editing")).clicked() {
                     self.confirm_close = false;
                 }
             });

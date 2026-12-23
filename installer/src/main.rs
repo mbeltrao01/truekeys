@@ -5,6 +5,7 @@
 #[allow(dead_code)] // wired up step by step
 mod app;
 mod core;
+mod i18n;
 #[allow(dead_code)] // filled in step by step; the Bindings tab uses it
 mod editor;
 mod ini;
