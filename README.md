@@ -37,8 +37,10 @@ On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cov
   not at a stick's speed. Confirmed in the game.
 - The mouse wheel zooms the phone's camera instead of switching weapons. It presses what it has in `[menu]`
   (the up / down arrows). Confirmed in the game.
-- The light of the phone's camera is on the middle mouse button, not `Tab`, which drew a weapon there as well. A new
-  `[phone_camera]` section has the keys. Not tried in game.
+- The light of the phone's camera is on the middle mouse button, not `Tab`, which drew a weapon there
+  as well; a new `[phone_camera]` section has the keys. Confirmed in the game.
+- The phone camera's prompts show those keys: the middle button for the light, the wheel for the zoom.
+  Not tried in game.
 
 ### 0.10.5
 

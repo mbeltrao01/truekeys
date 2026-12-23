@@ -365,6 +365,20 @@ pub fn layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Opti
     })
 }
 
+/// A notch up presses the Up key in `[menu]`, so it zooms the phone's camera (phone_camera.rs).
+pub fn menu_wheel_is_up(cfg: &Config) -> bool {
+    cfg.lookup(&cfg.chain("menu", false), crate::config::WHEEL_UP).is_some_and(|ts| ts.iter().any(|t| matches!(t.what, What::Key(0x26))))
+}
+
+/// The key `[phone_camera]` has for `action`: bound to it, or pressing the spare key that is its
+/// [native] one (`Mouse3 = key:F13`, the light).
+pub fn phone_camera_key(cfg: &Config, action: &str) -> Option<u16> {
+    let section = cfg.sections.iter().find(|s| s.name == "phone_camera")?;
+    let native = cfg.keybind.iter().find(|(n, k)| n == action && spare(*k)).map(|&(_, k)| k);
+    layer_key_for_action(cfg, &["phone_camera"], action)
+        .or_else(|| section.binds.iter().find(|(_, ts)| ts.iter().any(|t| matches!(t.what, What::Key(k) if Some(k) == native))).map(|&(c, _)| c))
+}
+
 /// For an action in a layer that a held key of a layer that is on opens (`[radio] Mouse2 =
 /// layer:radio_tabs`, then `[radio_tabs] WheelDown = ...`): (the held key, the key in that layer).
 pub fn nested_layer_key_for_action(cfg: &Config, layers: &[&str], action: &str) -> Option<(u16, u16)> {
@@ -656,6 +670,21 @@ mod tests {
         assert_eq!(layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_AUDIO_SELECTION_NEXT"), Some(crate::config::WHEEL_DOWN));
         assert_eq!(nested_layer_key_for_action(&c, &on, "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), Some((0x02, crate::config::WHEEL_DOWN)));
         assert_eq!(nested_layer_key_for_action(&c, &[], "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), None);
+    }
+
+    #[test]
+    fn the_phone_cameras_light_shows_its_own_key() {
+        for text in [include_str!("../../../config/truekeys.ini"), include_str!("../../../config/presets/mbeltrao01.ini")] {
+            let (c, _) = Config::parse(text);
+            assert_eq!(phone_camera_key(&c, "GAME_MENU_TAB_LEFT"), Some(0x04), "the middle button");
+            assert_eq!(phone_camera_key(&c, "GAME_MENU_EXTRA_OPTION"), None, "the rest as everywhere");
+            assert!(menu_wheel_is_up(&c));
+        }
+        let (c, _) = Config::parse("[native]\nF13 = GAME_MENU_TAB_LEFT\n[foot]\nTab = key:F13\n[phone_camera : -]\nL = key:F13\n");
+        assert_eq!(phone_camera_key(&c, "GAME_MENU_TAB_LEFT"), Some(0x4C), "a key the player chose");
+        assert!(!menu_wheel_is_up(&c));
+        let (c, _) = Config::parse("[native]\nF13 = GAME_MENU_TAB_LEFT\n[foot]\nTab = key:F13\n");
+        assert_eq!(phone_camera_key(&c, "GAME_MENU_TAB_LEFT"), None);
     }
 
     #[test]

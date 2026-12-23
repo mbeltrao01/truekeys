@@ -104,10 +104,25 @@ fn group_icon(text: &str) -> Option<u32> {
     let name = text.trim_start_matches('~');
     let name = &name[..name.find(['~', '|', ',']).unwrap_or(name.len())];
     let icon = GROUP_ICONS.iter().find(|(t, _)| t.eq_ignore_ascii_case(name)).map(|&(_, i)| i)?;
-    Some(if icon == ARROWS_UD_ICON { style_switch_icon(truekeys_controls::runtime::wheel_open()) } else { icon })
+    Some(if icon == ARROWS_UD_ICON { style_switch_icon(truekeys_controls::runtime::wheel_open() || phone_camera() && camera_wheel_zooms()) } else { icon })
 }
 
-/// The style switch's icon: the arrow keys send it everywhere; while a key holds the weapon wheel,
+/// When a prompt last asked for the phone camera's shutter ([`win::now_ms`]).
+static PHOTO_PROMPT: AtomicU64 = AtomicU64::new(0);
+
+/// The phone's camera is up. Its prompts are drawn as it opens, the shutter's first, about half a
+/// second before the controls are sure and put `[phone_camera]` in front.
+fn phone_camera() -> bool {
+    let asked = PHOTO_PROMPT.load(Ordering::Relaxed);
+    truekeys_controls::runtime::layer_on("phone_camera") || asked != 0 && win::now_ms().saturating_sub(asked) < 1_000
+}
+
+/// The wheel presses the Up key in the phone's camera, its zoom (what it has in `[menu]`).
+fn camera_wheel_zooms() -> bool {
+    STATE.try_lock().is_some_and(|g| g.as_ref().is_some_and(|st| icons::menu_wheel_is_up(&st.cfg)))
+}
+
+/// The style switch's icon (and the phone camera's zoom): the arrow keys send it everywhere; while a key holds the weapon wheel,
 /// [wheel] puts it on the scroll wheel too (`WheelUp = tap:key:Up`), which the wheel shows instead.
 fn style_switch_icon(wheel_open: bool) -> u32 {
     if wheel_open { SCROLL_ICON } else { ARROWS_UD_ICON }
@@ -587,6 +602,14 @@ fn keycap_for(st: &mut State, action: &str, token: &str) -> Option<u32> {
     if st.state == "foot" && action == "ATTACK" {
         truekeys_controls::runtime::note_grate_prompt(action);
     }
+    if action == "VIEWFINDER_TAKE_PHOTO" {
+        PHOTO_PROMPT.store(win::now_ms(), Ordering::Relaxed);
+    } else if phone_camera() {
+        if let Some(key) = icons::phone_camera_key(&st.cfg, action) {
+            log_once(&alloc::format!("camera {action}"), format_args!("keycaps: phone camera {token} ({action}) -> {}", crate::config::key_name(key)));
+            return st.keycaps.iter().position(|&c| c == key).map(|i| icons::KEYCAP_BASE + i as u32);
+        }
+    }
     if icons::fishing_reel_hint(token) {
         log_once("fishing reel hint", format_args!("keycaps: fishing reel {token} -> scroll icon {SCROLL_ICON}"));
         return Some(SCROLL_ICON);
@@ -1029,7 +1052,11 @@ fn refresh_confirmation_hint(widget: usize, token: &str, fingerprint: u64, now: 
         | "INPUT_GAME_MENU_TAB_LEFT_ALT" | "INPUTHC_0x56b16645"
         | "INPUT_GAME_MENU_TAB_RIGHT_ALT" | "INPUTHC_0xe4530f9e");
     let glyphs = if shop_tab {
-        truekeys_controls::runtime::shop_hints().0.then_some(0)
+        if truekeys_controls::runtime::layer_on("phone_camera") {
+            Some(1) // drawn before the section was in front: asked again
+        } else {
+            truekeys_controls::runtime::shop_hints().0.then_some(0)
+        }
     } else if matches!(name, "INPUT_VEH_ACCELERATE" | "INPUTHC_0x5b9fd4e2"
         | "INPUT_VEH_CAR_ACCELERATE" | "INPUTHC_0xb9f544b0") {
         truekeys_controls::runtime::shop_throttle_key().map(u32::from)
@@ -1104,6 +1131,7 @@ unsafe extern "system" fn hint_pre_update(w: usize, b: usize) -> u64 {
     let atm = truekeys_controls::runtime::atm_hints();
     let check_confirm = atm != [false; 2]
         || truekeys_controls::runtime::shop_hints().0
+        || truekeys_controls::runtime::layer_on("phone_camera")
         || truekeys_controls::runtime::shop_throttle_key().is_some()
         || (last != 0 && now.saturating_sub(last) < 1_000);
     if flags & 0x600 != 0 || (!check_confirm && (count != 0 || flags & 2 != 0)) {
