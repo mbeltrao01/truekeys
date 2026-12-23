@@ -34,7 +34,7 @@ completa de mudanças de cada versão estão no [README em inglês](README.md).
 Ele parte do truekeys 0.6.2. "Não testado no jogo" quer dizer que só os testes automáticos cobrem a mudança.
 
 - **0.10.5**: nas [teclas do mbeltrao01](#teclas-do-mbeltrao01), o R a pé voltou a bater como antes da
-  0.9, para arrombar portas nos roubos. Ainda não testado de novo no jogo.
+  0.9, para arrombar portas nos roubos. Testado no jogo: funciona.
 - **0.10.4**: uma predefinição nova com as [teclas do mbeltrao01](#teclas-do-mbeltrao01).
 - **0.10.3** (não testada no jogo): descer com o drone não sai mais dele, quem sai é o `F`. O mouse
   vira o drone cerca de três vezes mais rápido (`drone_sensitivity`). Na predefinição com tudo perto

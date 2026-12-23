@@ -33,7 +33,7 @@ On top of truekeys 0.6.2. "Not tried in game" means only the automated tests cov
 ### 0.10.5
 
 - [mbeltrao01's keys](#mbeltrao01s-keys): on foot R sends the strikes as it did before 0.9, to break doors in
-  during robberies. Not tried in the game again yet.
+  during robberies. Tried in the game: it works.
 
 ### 0.10.4
 
