@@ -239,6 +239,18 @@ mod tests {
         assert!(matches!(target(&foot), What::Action(a, _, _) if a == "MOVE_UD"));
     }
 
+    // The menu's bindings are in front in Studio, and they have no walking keys.
+    #[test]
+    fn walking_keys_move_the_camera() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let chain = cfg.with_layer(cfg.chain("menu", false), "photo");
+        for (key, action, value) in [("W", "MOVE_UD", -1.0), ("S", "MOVE_UD", 1.0), ("A", "MOVE_LR", -1.0), ("D", "MOVE_LR", 1.0)] {
+            let targets = cfg.lookup(&chain, key_code(key).unwrap()).unwrap();
+            assert!(targets.iter().any(|t| matches!(&t.what, What::Action(a, _, v) if a == action && *v == value)), "{key}");
+        }
+    }
+
     #[test]
     fn zoom_follows_secondary_tab_keys() {
         let (cfg, notes) = Config::parse("[native]\nX = GAME_MENU_TAB_LEFT_SECONDARY\nY = GAME_MENU_TAB_RIGHT_SECONDARY\n");

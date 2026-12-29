@@ -539,7 +539,8 @@ mod tests {
         assert!(photo.contains(&("I".into(), String::new())));
         assert!(photo.contains(&("K".into(), "LOOK_UD*0.65".into())));
         assert!(photo.contains(&("L".into(), "LOOK_LR*0.65".into())));
-        assert_eq!(photo.len(), 4);
+        assert!(photo.contains(&("W".into(), "@LS_UP".into())));
+        assert_eq!(photo.len(), 8);
         assert_eq!(run(&text), Outcome::Current);
     }
 
