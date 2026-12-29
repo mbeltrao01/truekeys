@@ -738,4 +738,27 @@ mod tests {
         assert!(text.contains("[mine : -]"));
         assert!(bindings(&text, "mine").contains(&("K".into(), "JUMP".into())));
     }
+
+    #[test]
+    fn an_update_leaves_the_shipped_presets_keys_alone() {
+        for preset in [include_str!("../../config/presets/mbeltrao01.ini"), include_str!("../../config/presets/community.ini")] {
+            let text = match upgrade(preset, crate::payload::INI, crate::payload::PREVIOUS_INIS) {
+                Outcome::Current => preset.to_string(),
+                Outcome::Upgraded { text, .. } => text,
+            };
+            let binds = |t: &str| {
+                let (cfg, notes) = crate::config::Config::parse(t);
+                assert!(notes.is_empty(), "{notes:?}");
+                let rows = cfg.sections.iter().map(|s| (s.name.clone(), format!("{:?}", s.binds))).collect::<Vec<_>>();
+                (rows, cfg.keybind)
+            };
+            let (before, after) = (binds(preset), binds(&text));
+            for (name, rows) in &before.0 {
+                assert_eq!(after.0.iter().find(|(n, _)| n == name).map(|(_, r)| r), Some(rows), "[{name}]");
+            }
+            let lost: Vec<_> = before.1.iter().filter(|b| !after.1.contains(b)).collect();
+            let new: Vec<_> = after.1.iter().filter(|b| !before.1.contains(b)).collect();
+            assert!(lost.is_empty() && new.is_empty(), "lost {lost:?}, new {new:?}");
+        }
+    }
 }

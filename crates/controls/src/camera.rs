@@ -160,6 +160,8 @@ pub unsafe fn frame(base: usize) -> u32 {
 }
 
 static RAW_DELTA: AtomicPair = AtomicPair::new();
+/// The same movement for the right-stick actions (rstick.rs), whoever takes the counts above.
+static STICK_DELTA: AtomicPair = AtomicPair::new();
 static RAW_EVENTS: AtomicI32 = AtomicI32::new(0);
 /// Diagnostics: WM_INPUT messages seen, reads that failed (and the last return), absolute events.
 pub static SEEN: AtomicI32 = AtomicI32::new(0);
@@ -191,6 +193,7 @@ pub fn set_focused(focused: bool) {
     let was = RAW_FOCUSED.swap(focused, Ordering::Relaxed);
     if was && !focused {
         discard_motion();
+        STICK_DELTA.clear();
         // A window can lose and regain focus between two input frames.
         FOCUS_LOST.store(true, Ordering::Release);
     }
@@ -392,6 +395,7 @@ pub fn on_raw_input(lparam: isize) {
 /// Mouse movement, in counts.
 pub fn add_counts(dx: i32, dy: i32) {
     RAW_DELTA.add(dx, dy);
+    STICK_DELTA.add(dx, dy);
     if dx != 0 || dy != 0 {
         MOVED.fetch_add(dx.unsigned_abs().saturating_add(dy.unsigned_abs()), Ordering::Relaxed);
         note_mouse_move();
@@ -413,6 +417,11 @@ pub fn take_moved() -> (u32, bool) {
 /// Mouse counts since the last call.
 pub fn take() -> (i32, i32) {
     RAW_DELTA.take()
+}
+
+/// Mouse counts since the last call, not shared with [`take`].
+pub fn take_stick() -> (i32, i32) {
+    STICK_DELTA.take()
 }
 
 pub fn raw_events() -> i32 {
@@ -495,6 +504,10 @@ const ENGINE_TIME_MS: usize = 0x0ABB_EF40;
 pub static NATIVE_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Radians per count (f32 bits), sensitivities included; and y inverted.
 pub static NATIVE_SCALE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// A character is being studied: the look input is the stick's (rstick.rs keeps it pushed while the
+/// mouse moves; without it the view doesn't turn), and the mouse's turn takes the place of the
+/// stick's instead of being added to it.
+pub static NATIVE_ALONE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub static NATIVE_INVERT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Whether the mouse delta follows the current camera's zoom (the default).
 pub static NATIVE_ZOOM_SCALE: AtomicBool = AtomicBool::new(true);
@@ -515,6 +528,8 @@ static LATCH_ENGINE_MS: AtomicU32 = AtomicU32::new(0);
 static LATCH_DELTA: AtomicPair = AtomicPair::new();
 /// Report: blocks seen, counts used, radians added (f32 bits, x1000 as i32 to keep it atomic).
 pub static LOOK_CALLS_SEEN: AtomicI32 = AtomicI32::new(0);
+/// When a camera last ran its look update (us).
+pub static LOOK_SEEN_US: AtomicU64 = AtomicU64::new(0);
 pub static LOOK_DX: AtomicI32 = AtomicI32::new(0);
 pub static LOOK_DY: AtomicI32 = AtomicI32::new(0);
 pub static LOOK_MRAD_H: AtomicI32 = AtomicI32::new(0);
@@ -601,6 +616,7 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
     // The mod's step, when the pad update doesn't run it: it gathers the mouse counts taken below.
     crate::hooks::fallback_frame();
     LOOK_CALLS_SEEN.fetch_add(1, Ordering::Relaxed);
+    LOOK_SEEN_US.store(host::sys::now_us(), Ordering::Relaxed);
     LAST_BLOCK.store(block, Ordering::Relaxed);
     if NO_COAST.load(Ordering::Relaxed) {
         // Only when all three read as plain numbers (the layout is as noted).
@@ -637,6 +653,9 @@ unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
         LOOK_DY.fetch_add(dy, Ordering::Relaxed);
         (dx, dy)
     };
+    if NATIVE_ALONE.load(Ordering::Relaxed) {
+        (block as *mut [f32; 2]).write_unaligned([0.0; 2]);
+    }
     if dx == 0 && dy == 0 {
         return r;
     }

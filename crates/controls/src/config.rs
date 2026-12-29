@@ -92,6 +92,11 @@ pub struct Target {
     pub window: (u32, u32),
     /// `toggle:`: one press turns it on, the next off (off too when the player's state changes).
     pub toggle: bool,
+    /// `repeat(on-off):`: pressed for `on` ms, let go for `off` ms, over and over while the key is
+    /// held (`window` has the two).
+    pub repeat: bool,
+    /// `double:`: on while the second press of a double press is held (tap_hold.rs).
+    pub double: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -196,6 +201,15 @@ pub struct Mouse {
     /// Planes: the mouse is the stick, pitch and rudder (plane.rs).
     pub plane_steer: bool,
     pub plane_sensitivity: f32,
+    /// `drone_sensitivity`: how fast the mouse turns a mission's drone.
+    pub drone_sensitivity: f32,
+    /// Helicopters: the mouse is the stick, pitch and roll (plane.rs).
+    pub heli_steer: bool,
+    /// The mouse is the right stick for what reads one outside the cameras (rstick.rs).
+    pub right_stick: bool,
+    pub right_stick_sensitivity: f32,
+    /// The wheel also scrolls a menu's page that reads a right stick.
+    pub menu_scroll: bool,
 }
 
 impl Default for Mouse {
@@ -228,6 +242,11 @@ impl Default for Mouse {
             vehicle_auto_center: 1,
             plane_steer: false,
             plane_sensitivity: 1.0,
+            drone_sensitivity: 3.0,
+            heli_steer: false,
+            right_stick: true,
+            right_stick_sensitivity: 1.0,
+            menu_scroll: true,
         }
     }
 }
@@ -253,8 +272,13 @@ pub struct Config {
     pub aim_key: Option<u16>,
     /// While held in a plane steered by the mouse (`[mouse] plane_steer`), the mouse looks around.
     pub plane_look_key: Option<u16>,
+    /// Switches the mouse between the camera and the right stick (rstick.rs); None: no key.
+    pub right_stick_key: Option<u16>,
+    keypad_keys: [Option<u16>; 4],
     pub tap_ms: u64,
     pub hold_ms: u64,
+    /// The second press of a `double:` comes within this long of the first one's release.
+    pub double_ms: u64,
     pub wheel_ms: u64,
     pub wheel_gap_ms: u64,
     /// `host_pad = ignore`: while the plug-in is on, the pad input the host gives the game (its
@@ -325,7 +349,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { sections: Vec::new(), aim_key: None, plane_look_key: None, tap_ms: 120, hold_ms: 220, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, pengvin_swap_yz_prompts: false, vodka: false, overlay_key: None, pressure_actions: Vec::new(), car_throttle: Default::default(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
+        Config { sections: Vec::new(), aim_key: None, keypad_keys: [None; 4], plane_look_key: None, right_stick_key: None, tap_ms: 120, hold_ms: 220, double_ms: 250, wheel_ms: 120, wheel_gap_ms: 130, host_pad: HostPad::Auto, log: false, log_reads: false, pressure_key: Some(0xA4), pressure_counts: 500.0, pressure_note: true, pengvin_swap_yz_prompts: false, vodka: false, overlay_key: None, pressure_actions: Vec::new(), car_throttle: Default::default(), map_pan_speed: 600.0, map_cursor_speed: 1.0, map_click_slop: 30, write_watch: false, map_drag_invert: false, map_wheel_invert: false, write_actions: Vec::new(), snap_action: None, caller_action: None, watch_action: None, scan_action: None, rebind: Vec::new(), memscan_action: None, rebind_copy: Vec::new(), native_actions: Vec::new(), keybind: Vec::new(), kinds: Vec::new(), mouse: Mouse::default() }
     }
 }
 
@@ -364,9 +388,16 @@ const PAD: &[(&str, Pad)] = &[
 pub fn key_name(code: u16) -> String {
     match code {
         0x30..=0x39 | 0x41..=0x5A => String::from(char::from(code as u8)),
-        0x70..=0x87 => alloc::format!("F{}", code - 0x6F),
+        0x70..=0x8F => alloc::format!("F{}", code - 0x6F),
         _ => KEYS.iter().find(|&&(_, c)| c == code).map_or_else(|| alloc::format!("vk{code:#x}"), |&(n, _)| String::from(n)),
     }
+}
+
+/// Keys no keyboard sends, for the plug-in's own presses (`[native] F21 = PICKUP`, `E = key:F21`):
+/// F13 to F24, and the eight codes after them, which Windows leaves unassigned, as F25 to F32. The
+/// game files a key by its number alone (its queue at 0x041C94D0 only looks at `code & 0xF000`).
+pub fn is_spare(code: u16) -> bool {
+    (0x7C..=0x8F).contains(&code)
 }
 
 /// Mouse buttons (read from the OS, not the game's keyboard table).
@@ -376,7 +407,7 @@ pub fn is_mouse_button(code: u16) -> bool {
 
 fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Target>) -> Result<(), String> {
     if let Some(w) = word.strip_prefix("toggle:") {
-        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") {
+        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:") {
             return Err(alloc::format!("toggle: does not combine with tap:/short:/hold: ({word})"));
         }
         let start = out.len();
@@ -386,10 +417,22 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
         }
         return Ok(());
     }
+    if let Some(w) = word.strip_prefix("double:") {
+        let start = out.len();
+        parse_target(w, groups, out)?;
+        if out[start..].iter().any(|t| t.tap || t.short || t.hold || t.toggle || t.repeat || t.double || !matches!(t.what, What::Action(..) | What::Key(_))) {
+            out.truncate(start);
+            return Err(alloc::format!("double: takes plain actions and key: only ({word})"));
+        }
+        for t in &mut out[start..] {
+            t.double = true;
+        }
+        return Ok(());
+    }
     if let Some(step) = word.strip_prefix("level:") {
         let d = step.trim_start_matches('+').parse::<f32>().ok().filter(|d| d.is_finite() && *d != 0.0 && d.abs() <= 1.0);
         let d = d.ok_or_else(|| alloc::format!("bad level step in {word} (level:+0.05 or level:-0.05)"))?;
-        out.push(Target { what: What::Level(d), tap: false, short: false, hold: false, window: (0, 0), toggle: false });
+        out.push(Target { what: What::Level(d), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(w) = word.strip_prefix("weapon:") {
@@ -401,14 +444,14 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
                 _ => return Err(alloc::format!("bad weapon target {word} (weapon:1 to weapon:9, weapon:next, weapon:prev)")),
             },
         };
-        out.push(Target { what: What::Weapon(op), tap: false, short: false, hold: false, window: (0, 0), toggle: false });
+        out.push(Target { what: What::Weapon(op), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(name) = word.strip_prefix("layer:") {
         if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
             return Err(alloc::format!("bad layer name in {word}"));
         }
-        out.push(Target { what: What::Layer(name.to_ascii_lowercase()), tap: false, short: false, hold: false, window: (0, 0), toggle: false });
+        out.push(Target { what: What::Layer(name.to_ascii_lowercase()), tap: false, short: false, hold: false, window: (0, 0), toggle: false, repeat: false, double: false });
         return Ok(());
     }
     let parse_window = |times: &str, kind: &str| -> Result<(u32, u32), String> {
@@ -420,6 +463,25 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
         }
         Ok((from, to))
     };
+    if let Some((times, w)) = word.strip_prefix("repeat(").and_then(|r| r.split_once("):")) {
+        let bad = || alloc::format!("bad repeat times in {word} (repeat(on-off): in ms, both above 0)");
+        let (on, off) = times.split_once('-').ok_or_else(bad)?;
+        let ms = |t: &str| t.trim().parse::<u32>().ok().filter(|t| (1..=10_000).contains(t));
+        let window = (ms(on).ok_or_else(bad)?, ms(off).ok_or_else(bad)?);
+        if ["tap", "short", "hold:", "toggle:", "repeat(", "double:"].iter().any(|p| w.starts_with(p)) {
+            return Err(alloc::format!("repeat: does not combine with tap:/short:/hold:/toggle: ({word})"));
+        }
+        let start = out.len();
+        parse_target(w, groups, out)?;
+        if out[start..].iter().any(|t| t.tap || t.short || t.hold || t.toggle || !matches!(t.what, What::Action(..) | What::Key(_))) {
+            out.truncate(start);
+            return Err(alloc::format!("repeat: takes actions and key: only ({word})"));
+        }
+        for t in &mut out[start..] {
+            (t.repeat, t.window) = (true, window);
+        }
+        return Ok(());
+    }
     let (tap, short, hold, window, word) = if let Some(w) = word.strip_prefix("tap:") {
         (true, false, false, (0, 0), w)
     } else if let Some((times, w)) = word.strip_prefix("tap(").and_then(|r| r.split_once("):")) {
@@ -429,7 +491,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
     } else if let Some((times, w)) = word.strip_prefix("short(").and_then(|r| r.split_once("):")) {
         (false, true, false, parse_window(times, "short")?, w)
     } else if let Some(w) = word.strip_prefix("hold:") {
-        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") {
+        if w.starts_with("tap") || w.starts_with("short") || w.starts_with("hold:") || w.starts_with("toggle:") || w.starts_with("repeat(") || w.starts_with("double:") {
             return Err(alloc::format!("hold: does not combine with tap:/short:/toggle: ({word})"));
         }
         (false, false, true, (0, 0), w)
@@ -450,13 +512,15 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
                 hold: hold || t.hold,
                 window: if timed { window } else { t.window },
                 toggle: t.toggle,
+                repeat: t.repeat,
+                double: t.double,
             });
         }
         return Ok(());
     }
     if let Some(kname) = word.strip_prefix("key:") {
         let code = key_code(kname).ok_or_else(|| alloc::format!("unknown key {kname}"))?;
-        out.push(Target { what: What::Key(code), tap, short, hold, window, toggle: false });
+        out.push(Target { what: What::Key(code), tap, short, hold, window, toggle: false, repeat: false, double: false });
         return Ok(());
     }
     if let Some(p) = word.strip_prefix("pad:") {
@@ -464,7 +528,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(p))
             .ok_or_else(|| alloc::format!("unknown pad input {p}"))?;
-        out.push(Target { what: What::Pad(pad.1), tap, short, hold, window, toggle: false });
+        out.push(Target { what: What::Pad(pad.1), tap, short, hold, window, toggle: false, repeat: false, double: false });
         return Ok(());
     }
     let (name, value) = match word.split_once('*') {
@@ -476,7 +540,7 @@ fn parse_target(word: &str, groups: &[(String, Vec<Target>)], out: &mut Vec<Targ
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
         return Err(alloc::format!("bad action name {word}"));
     }
-    out.push(Target { what: What::Action(canonical_action(name), None, value), tap, short, hold, window, toggle: false });
+    out.push(Target { what: What::Action(canonical_action(name), None, value), tap, short, hold, window, toggle: false, repeat: false, double: false });
     Ok(())
 }
 
@@ -694,8 +758,11 @@ impl Config {
             "plane_look_key" => self.plane_look_key = Some(key_code(value)
                 .filter(|&key| key < WHEEL_UP)
                 .ok_or_else(|| alloc::format!("{key}: expected a keyboard key or mouse button, not {value}"))?),
+            "right_stick_key" if value.is_empty() => self.right_stick_key = None,
+            "right_stick_key" => self.right_stick_key = Some(key_code(value).ok_or_else(|| alloc::format!("unknown key {value}"))?),
             "tap_ms" => self.tap_ms = ms()?,
             "hold_ms" => self.hold_ms = ms()?,
+            "double_ms" => self.double_ms = ms()?,
             "wheel_ms" => self.wheel_ms = ms()?,
             "wheel_gap_ms" => self.wheel_gap_ms = ms()?,
             // Gone (the throttle level is the pressure meter now, which stays where it is set);
@@ -756,6 +823,21 @@ impl Config {
                     .ok_or_else(|| alloc::format!("{key}: expected 0-30 seconds"))?;
                 let ms = (secs * 1000.0 + 0.5) as u64;
                 if key == "car_throttle_time" { self.car_throttle.ramp_ms = ms } else { self.car_throttle.decay_ms = Some(ms) }
+            }
+            "keypad_up" | "keypad_down" | "keypad_left" | "keypad_right" => {
+                let direction = match key {
+                    "keypad_up" => 0,
+                    "keypad_down" => 1,
+                    "keypad_left" => 2,
+                    _ => 3,
+                };
+                self.keypad_keys[direction] = if value.eq_ignore_ascii_case("auto") {
+                    None
+                } else {
+                    Some(key_code(value)
+                        .filter(|&code| !is_mouse_button(code) && code < WHEEL_UP)
+                        .ok_or_else(|| alloc::format!("{key}: expected a keyboard key or auto, not {value}"))?)
+                };
             }
             "map_pan_speed" | "map_cursor_speed" => {
                 let v = value.parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| alloc::format!("{key}: expected a number above 0"))?;
@@ -917,7 +999,12 @@ impl Config {
             "arcade_aim_log" => m.arcade_aim_log = flag()?,
             "zoom_scale" => m.zoom_scale = flag()?,
             "plane_steer" => m.plane_steer = flag()?,
+            "heli_steer" => m.heli_steer = flag()?,
+            "right_stick" => m.right_stick = flag()?,
+            "right_stick_sensitivity" => m.right_stick_sensitivity = num(0.05, 10.0)?,
+            "menu_scroll" => m.menu_scroll = flag()?,
             "plane_sensitivity" => m.plane_sensitivity = num(0.05, 10.0)?,
+            "drone_sensitivity" => m.drone_sensitivity = num(0.05, 10.0)?,
             "vehicle_auto_center" => {
                 m.vehicle_auto_center = match value.to_ascii_lowercase().as_str() {
                     "on" | "true" | "1" | "yes" => 0,
@@ -1041,6 +1128,7 @@ impl Config {
         targets.iter().any(|t| {
             !t.tap
                 && !t.short
+                && !t.double
                 && match &t.what {
                     What::Pad(p) => *p == Pad::Button(0x2),
                     What::Key(_) | What::Layer(_) | What::Level(_) | What::Weapon(_) => false,
@@ -1063,6 +1151,14 @@ impl Config {
         None
     }
 
+    /// Whether an Alt key does something in play: the pressure key, or a line of its own.
+    pub fn uses_alt(&self) -> bool {
+        let alt = |k: u16| matches!(k, 0x12 | 0xA4 | 0xA5);
+        self.pressure_key.is_some_and(alt)
+            || self.keybind.iter().any(|(_, k)| alt(*k))
+            || self.sections.iter().any(|s| s.binds.iter().any(|(k, t)| alt(*k) && !t.is_empty()))
+    }
+
     /// When a passenger has the stock inherited vehicle wheel, borrow the
     /// native zoom keys for the binoculars. Preserve explicit unbinds, user
     /// overrides and all other wheel targets. Do not send the scope's extra tap.
@@ -1078,7 +1174,7 @@ impl Config {
             let (_, key) = self.keybind.iter().find(|(a, _)| a == zoom)?;
             // Only reuse spare keys dedicated to zoom. A shared key would also
             // trigger its other native actions each time the wheel turns.
-            ((0x7C..=0x87).contains(key) && self.keybind.iter().all(|(a, k)| k != key || a.starts_with("SNIPER_ZOOM_"))).then_some(*key)
+            (is_spare(*key) && self.keybind.iter().all(|(a, k)| k != key || a.starts_with("SNIPER_ZOOM_"))).then_some(*key)
         };
         let up = direction(WHEEL_UP, "VEH_SELECT_PREV_WEAPON", "SNIPER_ZOOM_IN_SECONDARY")?;
         let down = direction(WHEEL_DOWN, "VEH_SELECT_NEXT_WEAPON", "SNIPER_ZOOM_OUT_SECONDARY")?;
@@ -1095,6 +1191,11 @@ impl Config {
     /// The on-foot walk keys (up, down, left, right), from the resolved [foot] layout.
     pub fn walk_keys(&self) -> [Option<u16>; 4] {
         self.walk_keys_where(|_| false)
+    }
+
+    pub(crate) fn keypad_keys(&self) -> [Option<u16>; 4] {
+        let walk = self.walk_keys();
+        core::array::from_fn(|direction| self.keypad_keys[direction].or(walk[direction]))
     }
 
     fn walk_keys_where(&self, skip: impl Fn(u16) -> bool) -> [Option<u16>; 4] {
@@ -1159,6 +1260,9 @@ impl Config {
         }
         if let Some(l) = self.plane_look_key {
             v.push(l);
+        }
+        if let Some(s) = self.right_stick_key {
+            v.push(s);
         }
         if let Some(p) = self.pressure_key {
             v.push(p);
@@ -1270,6 +1374,30 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn the_letters_roll_a_plane_and_turn_a_helicopter() {
+        let (cfg, notes) = Config::parse(include_str!("../../../config/presets/community.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(!cfg.mouse.plane_steer && !cfg.mouse.heli_steer);
+        assert_eq!(cfg.plane_look_key, Some(4));
+        let sends = |state: &str, key: u16, action: &str| {
+            let chain = cfg.chain(state, false);
+            cfg.lookup(&chain, key).unwrap().iter().any(|t| matches!(&t.what, What::Action(name, _, _) if name == action))
+        };
+        for (side, letter, num) in [("LEFT", b'A', 0x64), ("RIGHT", b'D', 0x66)] {
+            for prefix in ["VEH_FLY", "VEH_PLANE"] {
+                let yaw = alloc::format!("{prefix}_YAW_{side}");
+                assert!(!cfg.keybind.iter().any(|(name, _)| name == &yaw), "one key each: by the state's section");
+                assert!(sends("heli", letter as u16, &yaw) && sends("plane", num, &yaw), "{yaw}");
+                assert!(!sends("heli", num, &yaw) && !sends("plane", letter as u16, &yaw), "{yaw}");
+            }
+            assert!(sends("plane", letter as u16, "VEH_FLY_ROLL_LR") && sends("heli", num, "VEH_FLY_ROLL_LR"));
+        }
+        let (cfg, notes) = Config::parse("[options]\nplane_look_key = WheelDown\n");
+        assert_eq!(cfg.plane_look_key, None);
+        assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
     fn plane_steering_options() {
         let (c, notes) = Config::parse("");
         assert!(notes.is_empty(), "{notes:?}");
@@ -1368,6 +1496,17 @@ plane_sensitivity = 0
     }
 
     #[test]
+    fn keypad_follows_walking_with_per_direction_overrides() {
+        let (stock, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        assert_eq!(stock.keypad_keys(), [Some(0x57), Some(0x53), Some(0x41), Some(0x44)]);
+
+        let (remapped, notes) = Config::parse("[options]\nkeypad_up = Num8\nkeypad_down = auto\nkeypad_right = Mouse2\n[foot]\nZ = MOVE_UP_ONLY\nS = MOVE_DOWN_ONLY\nQ = MOVE_LEFT_ONLY\nD = MOVE_RIGHT_ONLY\n");
+        assert_eq!(remapped.keypad_keys(), [Some(0x68), Some(0x53), Some(0x51), Some(0x44)]);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("keypad_right"));
+    }
+
+    #[test]
     fn shop_and_atm_keys_follow_the_layout() {
         let (stock, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
         assert_eq!(stock.atm_amount_keys(), [0x41, 0x44]);
@@ -1454,28 +1593,55 @@ plane_sensitivity = 0
     }
 
     #[test]
+    fn the_drone_flies_as_the_fly() {
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
+        let chain = c.with_layer(c.chain("heli", false), "drone");
+        let sends = |key: &str, action: &str, sign: f32| {
+            c.lookup(&chain, key_code(key).unwrap()).unwrap().iter().any(|t| matches!(&t.what, What::Action(n, _, v) if n == action && *v == sign))
+        };
+        assert!(sends("W", "VEH_FLY_PITCH_UD", -1.0) && sends("S", "VEH_FLY_PITCH_UD", 1.0));
+        assert!(sends("A", "VEH_FLY_ROLL_LR", -1.0) && sends("D", "VEH_FLY_ROLL_LR", 1.0));
+        assert!(sends("Space", "VEH_FLY_THROTTLE_UP", 1.0) && sends("LCtrl", "VEH_FLY_THROTTLE_DOWN", 1.0));
+        // A helicopter keeps its yaw on A / D.
+        let heli = c.lookup(&c.chain("heli", false), key_code("A").unwrap()).unwrap();
+        assert!(heli.iter().any(|t| matches!(&t.what, What::Action(n, ..) if n == "VEH_FLY_YAW_LEFT")));
+    }
+
+    #[test]
+    fn switching_character_in_a_car_leaves_the_radio() {
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
+        let (right, q) = (key_code("Right").unwrap(), key_code("Q").unwrap());
+        let (chain, names) = c.with_held_layers(c.chain("car", false), &[], &[right]);
+        assert_eq!(names, ["switch"]);
+        assert!(c.lookup(&chain, q).is_none_or(|t| t.is_empty()));
+        assert!(c.lookup(&c.chain("car", false), q).is_some_and(|t| !t.is_empty()));
+    }
+
+    #[test]
     fn talk_leaves_a_mouse_button_held_before_it() {
-        let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
         let key = |n: &str| key_code(n).unwrap();
-        let (e, rmb) = (key("E"), key("Mouse2"));
-        // In a taxi: right mouse button (the driver's options), then E (skip the ride) (#43).
+        let (e, y, rmb) = (key("E"), key("Y"), key("Mouse2"));
+        // In a taxi: right mouse button (the driver's options), then Y (#43).
         for state in ["passenger", "car"] {
             let chain = c.chain(state, false);
-            assert_eq!(c.talk_takes(&chain, e, &[rmb]), Some(rmb));
-            // E first: the clicks after it are the replies.
-            assert_eq!(c.talk_takes(&chain, e, &[]), None);
+            assert_eq!(c.talk_takes(&chain, y, &[rmb]), Some(rmb));
+            // Y first: the clicks after it are the replies.
+            assert_eq!(c.talk_takes(&chain, y, &[]), None);
+            // E only interacts: held, it orders at a drive-through (issue 209).
+            assert!(c.with_held_layers(chain.clone(), &[], &[e]).1.is_empty());
             assert_eq!(c.talk_takes(&chain, key("W"), &[rmb]), None);
-            assert_eq!(c.with_held_layers(chain, &[], &[e]).1, ["talk"]);
+            assert_eq!(c.with_held_layers(chain, &[], &[y]).1, ["talk"]);
         }
         // G talks to the driver there, as on foot; H is the negative reply.
         for (k, action) in [("G", "INTERACT_LOCKON_POS"), ("H", "INTERACT_LOCKON_NEG")] {
             let targets = c.lookup(&c.chain("passenger", false), key(k)).unwrap();
             assert!(targets.iter().any(|t| matches!(&t.what, What::Action(n, ..) if n == action)), "{k}");
         }
-        // On foot: the radio menu still takes the aim button over, and E has no layer.
+        // On foot: the radio menu still takes the aim button over, and Y has no layer.
         let foot = c.chain("foot", true);
         assert_eq!(c.talk_takes(&foot, key("Left"), &[rmb]), None);
-        assert_eq!(c.talk_takes(&foot, e, &[rmb]), None);
+        assert_eq!(c.talk_takes(&foot, y, &[rmb]), None);
     }
 
     #[test]
@@ -1549,6 +1715,12 @@ plane_sensitivity = 0
     }
 
     #[test]
+    fn the_shared_preset_parses_cleanly() {
+        let (_, notes) = Config::parse(include_str!("../../../config/presets/mbeltrao01.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[test]
     fn default_file_parses_cleanly() {
         let (c, notes) = Config::parse(include_str!("../../../config/truekeys.ini"));
         assert!(notes.is_empty(), "{notes:?}");
@@ -1578,7 +1750,8 @@ plane_sensitivity = 0
         for state in ["heli", "plane"] {
             let chain = c.chain(state, false);
             for k in ["Up", "Down", "Left", "Right"] {
-                assert!(c.lookup(&chain, key_code(k).unwrap()).is_none(), "{state}: {k} doesn't fly");
+                let only_a_layer = c.lookup(&chain, key_code(k).unwrap()).unwrap_or_default().iter().all(|t| matches!(t.what, What::Layer(_)));
+                assert!(only_a_layer, "{state}: {k} doesn't fly");
             }
             assert!(c.lookup(&chain, key_code("Num8").unwrap()).is_some(), "{state}: Num8 pitches");
         }
@@ -1597,20 +1770,20 @@ plane_sensitivity = 0
     }
 
     #[test]
-    fn vehicle_e_talks_and_g_honks() {
-        // In vehicles E locks on to a person (natively) and, held, makes the mouse buttons the
+    fn vehicle_y_talks_and_g_honks() {
+        // In vehicles Y locks on to a person (natively) and, held, makes the mouse buttons the
         // replies; the horn is on G. One key each: the lock-on is off the Up arrow.
-        let (c, _) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
         let on = |a: &str, k: &str| c.keybind.iter().any(|(n, kk)| n == a && *kk == key_code(k).unwrap());
-        assert!(on("INTERACT_LOCKON_VEH", "E") && !on("INTERACT_LOCKON_VEH", "Up"));
+        assert!(on("INTERACT_LOCKON_VEH", "Y") && !on("INTERACT_LOCKON_VEH", "E") && !on("INTERACT_LOCKON_VEH", "Up"));
         assert!(on("VEH_HORN", "G") && !on("VEH_HORN", "E"));
-        let e = key_code("E").unwrap();
+        let y = key_code("Y").unwrap();
         for state in ["car", "boat", "passenger"] {
-            let t = c.lookup(&c.chain(state, false), e).expect("E in a vehicle");
+            let t = c.lookup(&c.chain(state, false), y).expect("Y in a vehicle");
             assert!(t.iter().any(|t| matches!(&t.what, What::Layer(n) if n == "talk")), "{state}");
         }
         for state in ["heli", "plane"] {
-            let has_talk = c.lookup(&c.chain(state, false), e).is_some_and(|t| t.iter().any(|t| matches!(&t.what, What::Layer(n) if n == "talk")));
+            let has_talk = c.lookup(&c.chain(state, false), y).is_some_and(|t| t.iter().any(|t| matches!(&t.what, What::Layer(n) if n == "talk")));
             assert!(!has_talk, "{state}: no talk layer");
         }
         let g = key_code("G").unwrap();
@@ -1631,32 +1804,99 @@ plane_sensitivity = 0
     }
 
     #[test]
-    fn grapple_release_is_separate_from_grab_and_other_controls() {
-        let (cfg, notes) = Config::parse(include_str!("../../../config/truekeys.ini"));
+    fn a_body_is_searched_before_its_weapon_is_taken() {
+        // Issues 105, 149, 186, 198, 229, 248: with PICKUP first the weapon went and the body stayed.
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
+        let key = |n: &str| key_code(n).unwrap();
+        let on = |a: &str| c.keybind.iter().filter(|(n, _)| n == a).map(|&(_, k)| k).collect::<Vec<_>>();
+        assert_eq!((on("LOOT"), on("PICKUP")), (alloc::vec![key("F22")], alloc::vec![key("F21")]));
+        let e = c.lookup(&c.chain("foot", false), key("E")).unwrap();
+        let shorts: Vec<_> = e.iter().filter(|t| t.short).map(|t| (t.window, t.what.clone())).collect();
+        assert_eq!(shorts, [((0, 80), What::Key(key("F22"))), ((115, 195), What::Key(key("F21")))]);
+        assert!(e.iter().filter(|t| t.hold).all(|t| t.what == What::Key(key("F22"))));
+    }
+
+    #[test]
+    fn a_grab_isnt_let_go_by_its_own_key() {
+        // Issue 215: MELEE_GRAPPLE_RELEASE with the grab broke the takedowns.
+        let (c, _) = Config::parse(include_str!("../../../config/presets/community.ini"));
+        let on = |a: &str| c.keybind.iter().filter(|(n, _)| n == a).map(|&(_, k)| k).collect::<Vec<_>>();
+        assert_eq!(on("MELEE_GRAPPLE"), [key_code("R").unwrap()]);
+        assert_eq!(on("MELEE_GRAPPLE_RELEASE"), [key_code("T").unwrap()]);
+        assert_eq!(on("TAG_TARGET"), [key_code("T").unwrap()], "off the arrows, in reach while aiming");
+    }
+
+    #[test]
+    fn grapple_moves_and_the_fly_follow_the_layout() {
+        let ini = include_str!("../../../config/presets/community.ini");
+        let sends = |c: &Config, k: &str, a: &str| {
+            c.lookup(&c.chain("foot", false), key_code(k).unwrap()).is_some_and(|t| t.iter().any(|t| matches!(&t.what, What::Action(n, ..) if n == a)))
+        };
+        let stock = Config::parse(ini).0;
+        for (k, d) in [("W", "UP"), ("S", "DOWN"), ("A", "LEFT"), ("D", "RIGHT")] {
+            assert!(sends(&stock, k, &alloc::format!("MELEE_GRAPPLE_MOVE_{d}")), "{k}");
+        }
+        // The fly: speed and sides on the walking keys, which still walk; the height beside them.
+        let fly = |k: &str| {
+            let t = stock.lookup(&stock.with_layer(stock.chain("foot", false), "fly"), key_code(k).unwrap()).unwrap();
+            t.iter().filter_map(|t| if let What::Action(n, ..) = &t.what { Some(n.clone()) } else { None }).collect::<Vec<_>>()
+        };
+        for (k, a, walk) in [("W", "VEH_FLY_PITCH_DOWN_ONLY", "MOVE_UP_ONLY"), ("S", "VEH_FLY_PITCH_UP_ONLY", "MOVE_DOWN_ONLY"), ("A", "VEH_FLY_ROLL_LEFT_ONLY", "MOVE_LEFT_ONLY"), ("D", "VEH_FLY_ROLL_RIGHT_ONLY", "MOVE_RIGHT_ONLY")] {
+            assert!(fly(k).iter().any(|n| n == a) && fly(k).iter().any(|n| n == walk), "{k}");
+            assert!(!sends(&stock, k, a), "{k}: only as the fly");
+        }
+        assert_eq!((fly("Space"), fly("LCtrl")), (alloc::vec!["VEH_FLY_THROTTLE_UP".into()], alloc::vec!["VEH_FLY_THROTTLE_DOWN".into()]));
+        // AZERTY: the walking keys moved, and the grapple with them.
+        let azerty = Config::parse(&ini.replacen("\nW = @LS_UP", "\nZ = @LS_UP", 1).replacen("\nA = @LS_LEFT ", "\nQ = @LS_LEFT ", 1)).0;
+        assert!(sends(&azerty, "Z", "MELEE_GRAPPLE_MOVE_UP") && sends(&azerty, "Q", "MELEE_GRAPPLE_MOVE_LEFT") && !sends(&azerty, "W", "MELEE_GRAPPLE_MOVE_UP"));
+    }
+
+    #[test]
+    fn right_stick_options() {
+        let c = Config::parse("").0;
+        assert_eq!((c.right_stick_key, c.mouse.right_stick, c.mouse.heli_steer, c.mouse.menu_scroll), (None, true, false, true), "no key in the code");
+        let (c, notes) = Config::parse("[options]\nright_stick_key = F6\n[mouse]\nright_stick = off\nright_stick_sensitivity = 2\nheli_steer = on\nmenu_scroll = off\n");
         assert!(notes.is_empty(), "{notes:?}");
-        let bindings = |name: &str| cfg.keybind.iter().filter_map(|(n, k)| (n == name).then_some(*k)).collect::<Vec<_>>();
-        let grab = bindings("MELEE_GRAPPLE");
-        let release = bindings("MELEE_GRAPPLE_RELEASE");
-        assert_eq!(grab, [key_code("R").unwrap()]);
-        assert_eq!(release, [key_code("J").unwrap()]);
-        for name in ["MELEE_GRAPPLE_HOLD_ON", "MELEE_GRAPPLE_AUTO_GRAB", "RELOAD"] {
-            assert_eq!(bindings(name), grab);
-        }
-        assert_eq!(cfg.keybind.iter().filter(|(_, k)| *k == release[0]).count(), 1);
-        // A different state (such as Photo Studio) can use the same
-        // physical key. It must be free in the layers where we grapple.
-        for aim in [false, true] {
-            let foot = cfg.chain("foot", aim);
-            assert!(cfg.lookup(&foot, release[0]).is_none());
-            let melee = cfg.with_layer(foot, "melee");
-            assert!(cfg.lookup(&melee, release[0]).is_none());
-        }
-        for section in &cfg.sections {
-            for (_, targets) in &section.binds {
-                assert!(!targets.iter().any(|t| matches!(t.what, What::Key(k) if k == release[0])));
-                assert!(!targets.iter().any(|t| matches!(&t.what, What::Action(a, _, _) if a == "MELEE_GRAPPLE_RELEASE")));
-            }
-        }
+        assert_eq!((c.right_stick_key, c.mouse.right_stick, c.mouse.right_stick_sensitivity), (Some(0x75), false, 2.0));
+        assert!(c.mouse.heli_steer && !c.mouse.menu_scroll && c.keys().contains(&0x75));
+        // The stock key does nothing else.
+        let stock = Config::parse(include_str!("../../../config/truekeys.ini")).0;
+        let k = stock.right_stick_key.unwrap();
+        assert!(!stock.keybind.iter().any(|&(_, c)| c == k) && !stock.sections.iter().any(|s| s.binds.iter().any(|&(c, _)| c == k)));
+    }
+
+    #[test]
+    fn alt_in_play() {
+        let alt = |t: &str| Config::parse(t).0.uses_alt();
+        assert!(!alt("[options]\npressure_key =\n[foot]\nLAlt =\n"));
+        assert!(alt("[options]\npressure_key = LAlt\n"));
+        assert!(alt("[options]\npressure_key =\n[common]\nLAlt = JUMP\n"));
+        assert!(alt("[options]\npressure_key =\n[native]\nRAlt = JUMP\n"));
+    }
+
+    #[test]
+    fn doubles_parse() {
+        let (c, notes) = Config::parse("[options]\ndouble_ms = 300\n[groups]\n@G = JUMP DUCK\n[foot]\nX = short:JUMP double:key:F32 double:@G\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let t = c.lookup(&c.chain("foot", false), key_code("X").unwrap()).unwrap();
+        assert_eq!(c.double_ms, 300);
+        assert!(t[0].short && !t[0].double && t[1..].iter().all(|t| t.double && !t.short) && t.len() == 4);
+        assert_eq!(t[1].what, What::Key(0x8F));
+        let (c, notes) = Config::parse("[foot]\nX = double:tap:JUMP double:layer:a hold:double:JUMP toggle:double:JUMP repeat(5-5):double:JUMP double:double:JUMP double:pad:A\n");
+        assert_eq!(notes.len(), 7, "{notes:?}");
+        assert!(c.lookup(&c.chain("foot", false), key_code("X").unwrap()).is_none_or(|t| t.is_empty()));
+    }
+
+    #[test]
+    fn repeats_parse() {
+        let (c, notes) = Config::parse("[foot]\nLShift = repeat(70-90):key:F24 repeat(50-50):SPRINT\n");
+        assert!(notes.is_empty(), "{notes:?}");
+        let t = c.lookup(&c.chain("foot", false), key_code("LShift").unwrap()).unwrap();
+        assert!(t.iter().all(|t| t.repeat && !t.tap && !t.short && !t.hold && !t.toggle));
+        assert_eq!((t[0].window, &t[0].what, t[1].window), ((70, 90), &What::Key(0x87), (50, 50)));
+        let (c, notes) = Config::parse("[foot]\nT = repeat(0-90):JUMP repeat(5):JUMP repeat(5-5):tap:JUMP repeat(5-5):weapon:1 toggle:repeat(5-5):JUMP\n");
+        assert_eq!(notes.len(), 5, "{notes:?}");
+        assert!(c.lookup(&c.chain("foot", false), key_code("T").unwrap()).is_none_or(|t| t.is_empty()));
     }
 
     #[test]
@@ -1868,8 +2108,19 @@ plane_sensitivity = 0
 
     #[test]
     fn key_names_round_trip() {
-        for n in ["W", "7", "F10", "Mouse2", "WheelUp", "LShift", "Num8", "Period"] {
+        for n in ["W", "7", "F10", "F24", "F25", "F32", "Mouse2", "WheelUp", "LShift", "Num8", "Period"] {
             assert_eq!(key_name(key_code(n).unwrap()), n);
+        }
+    }
+
+    #[test]
+    fn the_shipped_presets_parse_without_a_complaint() {
+        for text in [include_str!("../../../config/presets/community.ini"), include_str!("../../../config/presets/mbeltrao01.ini")] {
+            let (cfg, notes) = Config::parse(text);
+            assert!(notes.is_empty(), "{notes:?}");
+            for section in ["fly", "drone", "phone_camera", "photo", "map"] {
+                assert!(cfg.has_section(section), "{section}");
+            }
         }
     }
 }

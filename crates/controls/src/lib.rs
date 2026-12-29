@@ -59,8 +59,13 @@ mod scope;
 mod grate;
 #[cfg_attr(test, allow(dead_code))]
 mod radiomenu;
+mod fly;
+mod photo_car;
+mod rstick;
 #[cfg_attr(test, allow(dead_code))]
 mod cable;
+#[cfg_attr(test, allow(dead_code))]
+mod drone;
 #[cfg_attr(test, allow(dead_code))]
 mod arcade;
 #[cfg_attr(test, allow(dead_code))]
@@ -72,6 +77,7 @@ mod prompt_widgets;
 mod door;
 mod native_host;
 mod phone_call;
+mod phone_camera;
 #[cfg(not(test))]
 mod phone_hud;
 mod phone_navigation;
@@ -584,6 +590,14 @@ mod game {
         cable_stick: crate::cable::Stick,
         cable_ms: u64,
         cable_watch_ms: u64,
+        /// The helicopter / drone is turned by the right stick (drone.rs): the mouse sideways
+        /// as that stick, and the last step's time.
+        drone: bool,
+        drone_stick: crate::plane::Steer,
+        /// What the drone's down key does natively, let go meanwhile (drone.rs).
+        drone_mute: Vec<usize>,
+        drone_ms: u64,
+        drone_watch_ms: u64,
         /// When the pressure actions' states were last looked up.
         pressure_states_ms: u64,
         /// The meter on the game's own UI (ui.rs).
@@ -668,6 +682,29 @@ mod game {
         /// the last tick.
         plane: bool,
         plane_stick: crate::plane::Steer,
+        /// rstick.rs: the mouse as the right stick; `right_stick_key` has it switched on; the frame
+        /// time and what it fed last.
+        right_stick: crate::rstick::RightStick,
+        right_stick_on: bool,
+        right_stick_down: bool,
+        right_stick_ms: u64,
+        right_stick_feed: crate::rstick::Feed,
+        /// A character is being studied (aim + C): the mouse is the right stick meanwhile.
+        study_watch: crate::rstick::Study,
+        study: bool,
+        /// A menu's page scrolled by the wheel (`[mouse] menu_scroll`).
+        menu_scroll: crate::phone_scroll::PhoneScroll,
+        menu_scrolling: bool,
+        /// The fly (fly.rs): its reads, whether `[fly]` is in front, whether the mouse turns it.
+        fly_watch: crate::fly::Watch,
+        photo_watch: crate::photo_car::Watch,
+        photo_car: bool,
+        fly: bool,
+        fly_look: bool,
+        /// When each held key with a `repeat(..)` target went down.
+        repeat_from: BTreeMap<u16, u64>,
+        /// The Windows cursor on the world map, as last seen.
+        map_cursor_at: Option<(f32, f32)>,
         plane_ms: u64,
         /// arcade.rs: which arcade shooting game is open, the mouse as its aim, the last
         /// tick, and until when a sighting of its actions keeps it open (the grace).
@@ -738,6 +775,8 @@ mod game {
         /// Relative mouse-movement navigation was active on the previous tick.
         phone_nav_was: bool,
         phone_call: crate::phone_call::PhoneCall,
+        phone_camera: crate::phone_camera::PhoneCamera,
+        phone_camera_on: bool,
         phone_call_on: bool,
         /// Mouse buttons (left, right) still down from browsing the phone.
         phone_buttons: [bool; 2],
@@ -822,8 +861,8 @@ mod game {
     const ARCADE_GRACE_MS: u64 = 300;
     const WM_SYSCOMMAND: u32 = 0x0112;
     const SC_KEYMENU: usize = 0xF100;
-    /// The pressure key is an Alt key (the window procedure keeps Alt from opening the system menu).
-    static PRESSURE_ALT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    /// An Alt key does something in play (the window procedure keeps Alt from opening the system menu).
+    static PLAY_ALT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     static HOOKED_HWND: AtomicIsize = AtomicIsize::new(0);
     static OLD_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 
@@ -857,8 +896,8 @@ mod game {
             camera::on_main_window_raw_input(lparam);
         }
         // Alt let go on its own opens the window's system menu, which stops the game until Esc:
-        // not while Alt is the pressure key.
-        if msg == WM_SYSCOMMAND && wparam & 0xFFF0 == SC_KEYMENU && PRESSURE_ALT.load(Ordering::Relaxed) {
+        // not while Alt does something in play.
+        if msg == WM_SYSCOMMAND && wparam & 0xFFF0 == SC_KEYMENU && PLAY_ALT.load(Ordering::Relaxed) {
             return 0;
         }
         if msg == host::os::WM_MOUSEWHEEL && !overlay && camera::window_focused() {
@@ -1062,7 +1101,7 @@ mod game {
             self.map_pan_keys = cfg.map_pan_keys();
             self.shop_prev_key = cfg.shop_prev_tab_key();
             self.atm_amount_keys = cfg.atm_amount_keys();
-            PRESSURE_ALT.store(matches!(cfg.pressure_key, Some(0x12 | 0xA4 | 0xA5)), Ordering::Relaxed);
+            PLAY_ALT.store(cfg.uses_alt(), Ordering::Relaxed);
             crate::confine::CONFINE.store(cfg.mouse.confine_cursor, Ordering::Relaxed);
             self.boost = crate::vehicle_boost::Route::new(&cfg);
             self.car_throttle = crate::car_throttle::CarThrottle::new(&cfg);
@@ -1229,7 +1268,7 @@ mod game {
     /// keypad opens (binding ids as above). They go to W / S / A / D instead of the arrows: the
     /// player can't walk while a keypad is open, and Space presses the digit. Its left (0x2014A)
     /// would otherwise go with the other D-pad-left-only mappings to the radio menu's key (F15).
-    const KEYPAD_BY_BINDING: [(u32, u16); 4] = [(0x201F6, 0x57), (0x2010E, 0x53), (0x2014A, 0x41), (0x20269, 0x44)];
+    const KEYPAD_BY_BINDING: [u32; 4] = [0x201F6, 0x2010E, 0x2014A, 0x20269];
 
     /// Slow jobs, a few times a second: bindings file, field of view, log.
     /// The slow work (settings reload, caught mappings, scans, reports), a few times a second.
@@ -1253,6 +1292,7 @@ mod game {
             // and holds it with the left arrow (key:F15), without the arrow's indicator.
             let left_key = Some(0x7Eu16);
             if !caught.is_empty() {
+                let keypad_keys = k.cfg.keypad_keys();
                 let base = host::hooks::game_base();
                 for m in caught {
                     // SAFETY: a live mapping object the game's own walk just passed (0x60 bytes),
@@ -1294,11 +1334,11 @@ mod game {
                         // action it belongs with (when that action has one), before the
                         // by-source rules below.
                         let by_binding = HIDDEN_BY_BINDING.iter().find(|&&(b, _)| b == binding).and_then(|&(_, a)| key_of(a));
-                        let keypad = KEYPAD_BY_BINDING.iter().find(|&&(b, _)| b == binding).map(|&(_, vk)| vk);
+                        let keypad = KEYPAD_BY_BINDING.iter().position(|&id| id == binding);
                         let (tag, key) = if by_binding.is_some() {
                             ("DPADMAP", by_binding)
-                        } else if keypad.is_some() {
-                            ("KEYPADMAP", keypad)
+                        } else if let Some(direction) = keypad {
+                            ("KEYPADMAP", keypad_keys[direction])
                         } else if only_lb {
                             ("WHEELMAP", wheel_key)
                         } else if focus {
@@ -1494,11 +1534,11 @@ mod game {
                 }
                 if let Some(id) = k.action_id(n) {
                     if let Some(first) = want.get(&id) {
-                        // A spare key (F13-F24) as an action's second key: its combo partner. A
+                        // A spare key (F13-F32) as an action's second key: its combo partner. A
                         // pad combo (focus mode: L3 + R3) needs two different sources held; one key
                         // in both entries fires once but never counts as held. The second entry
                         // gets the spare key, which a `key:` alias holds with the first.
-                        if first != c && (0x7C..=0x87).contains(c) && !want_combo.contains_key(&id) {
+                        if first != c && config::is_spare(*c) && !want_combo.contains_key(&id) {
                             want_combo.insert(id, *c);
                         } else if first != c && k.native_warned.insert(id | 0x1000_0000) {
                             let l = alloc::format!(
@@ -2142,7 +2182,7 @@ mod game {
             k.live.capture(now, focus.is_some(), &table.0, &held, extra)
         };
 
-        let spare = |c: usize| (0x7C..=0x87).contains(&c);
+        let spare = |c: usize| config::is_spare(c as u16);
         let keys_down = wheel != 0
             || held.iter().any(|&c| !spare(usize::from(c)))
             || table.0.iter().enumerate().any(|(c, &d)| d & KEY_DOWN != 0 && !spare(c));
@@ -2268,7 +2308,9 @@ mod game {
         let watch_tabs = state == "menu" && focus.is_some() && !pad_mode;
         hooks::learn::set_tracking(hooks::learn::PAUSE_READS, watch_tabs);
         let pause_tab = watch_tabs && crate::pause_scroll::active(hooks::learn::read_within);
-        let on_map = state == "menu" && !pause_tab && k.installed_map && crate::worldmap::open(now, 300);
+        hooks::learn::set_tracking(hooks::learn::MAP_READS, state == "menu" && k.installed_map);
+        let on_map = state == "menu" && !pause_tab && k.installed_map && crate::worldmap::open(now, 300)
+            && !crate::worldmap::behind_a_tab(hooks::learn::read_recently);
         // Map zoom consumes raw deltas. Its queued key presses must not scroll
         // another page or cycle weapons when the player leaves the menu.
         if wheel_pending && (menu_changed || on_map != k.map_open || pause_tab != k.pause_tab) {
@@ -2380,6 +2422,26 @@ mod game {
             k.log.line(if cable { "CABLE guided: the mouse sideways = LOOK_LR" } else { "CABLE no longer guided" });
         }
         let cable_dt = now.saturating_sub(core::mem::replace(&mut k.cable_ms, now));
+        // The helicopter's right stick (drone.rs): the drone in "Close Surveillance" counts as a
+        // helicopter, and turning it is LOOK_LR, which the sideways mouse must become.
+        // SAFETY: as for play_state; reads only.
+        hooks::DRONE_STATE.store(unsafe { hooks::action_state(base, crate::drone::LOOK_LR) }.unwrap_or(0), Ordering::Relaxed);
+        let seen = hooks::DRONE_FRAME.load(Ordering::Relaxed);
+        let drone_watch = seen != 0 && state == "heli" && hooks::learn::frame().wrapping_sub(seen) <= 20;
+        hooks::learn::set_tracking(hooks::learn::DRONE_READS, drone_watch);
+        if !drone_watch {
+            k.drone_watch_ms = 0;
+        } else if k.drone_watch_ms == 0 {
+            k.drone_watch_ms = now;
+        }
+        let drone = drone_watch && now.saturating_sub(k.drone_watch_ms) >= crate::drone::WATCH_MS && crate::drone::yawing(hooks::learn::read_recently);
+        if drone != k.drone {
+            k.drone = drone;
+            k.drone_stick = Default::default();
+            k.drone_mute = if drone { crate::drone::on_the_down_key(&k.cfg).iter().filter_map(|n| k.action_id(n)).collect() } else { Vec::new() };
+            k.log.line(if drone { "DRONE the mouse is its right stick (LOOK_LR / LOOK_UD)" } else { "DRONE no longer steered by the mouse" });
+        }
+        let drone_dt = now.saturating_sub(core::mem::replace(&mut k.drone_ms, now));
         // The pool table's modes (pool.rs), looked for while the game reads the cue's aim.
         // SAFETY: as for play_state; reads only.
         hooks::POOL_STATE.store(unsafe { hooks::action_state(base, crate::pool::AIM_LR) }.unwrap_or(0), Ordering::Relaxed);
@@ -2408,6 +2470,32 @@ mod game {
             k.pool_stick = Default::default();
             k.log.line(if pool_cue { "POOL adjusting the cue: the mouse moves the point it hits ([pool_cue])" } else { "POOL no longer adjusting the cue" });
         }
+        // The mission that turns the player into a fly (fly.rs).
+        let fly_foot = state == "foot" && k.cfg.has_section("fly");
+        hooks::learn::set_tracking(hooks::learn::FLY_READS, fly_foot);
+        let (fly, fly_look) = k.fly_watch.step(now, fly_foot, pool_ball || pool_cue, hooks::learn::read_recently);
+        if (fly, fly_look) != (k.fly, k.fly_look) {
+            (k.fly, k.fly_look) = (fly, fly_look);
+            k.log.line(&alloc::format!(
+                "FLY {}{}",
+                if fly { "the game reads the flight actions on foot: [fly] in front" } else { "over" },
+                if fly_look { ", the mouse turns it" } else { "" }
+            ));
+        }
+        // The drone's W / S fly it, and the native throttle on them is let go, as the fly's.
+        let drone_keys = drone && k.cfg.has_section("drone");
+        let mut muted: Vec<usize> = Vec::new();
+        if fly || drone_keys {
+            let more = if drone_keys { k.drone_mute.as_slice() } else { &[] };
+            // SAFETY: as for play_state; reads only.
+            muted.extend(crate::fly::HEIGHT.iter().chain(more).filter_map(|&id| unsafe { hooks::action_state(base, id) }));
+        }
+        // The phone's camera (phone_camera.rs): what Tab does natively is let go.
+        if k.phone_camera_on && k.cfg.has_section("phone_camera") {
+            // SAFETY: as above.
+            muted.extend(crate::phone_camera::LET_GO.iter().filter_map(|&id| unsafe { hooks::action_state(base, id) }));
+        }
+        crate::fly::mute(&muted);
         // A firearm in the right hand (weapons.rs): read every tick on foot, so holstering and the
         // game's own equips count. An item not among the carried weapons yet reads them again.
         let mut gun = false;
@@ -2560,7 +2648,22 @@ mod game {
             k.phone_scan_at = now + 50;
         }
         // In a call the phone only shows: the mouse stays the camera's.
-        hooks::learn::set_tracking(hooks::learn::PHONE_READS, k.phone_on);
+        // In a menu too: its longer pages (progress, briefs) scroll with the right stick; the
+        // character page has a scroll of its own (pause_scroll.rs).
+        let menu_page = state == "menu" && !on_map && !pause_tab && !minigame && !arcade && !pad_mode && focus.is_some() && k.cfg.mouse.menu_scroll;
+        hooks::learn::set_tracking(hooks::learn::PHONE_READS, k.phone_on || menu_page);
+        let menu_scrolls = if menu_page {
+            k.menu_scroll.step(now, hooks::learn::read_within)
+        } else {
+            k.menu_scroll = Default::default();
+            false
+        };
+        if menu_scrolls != k.menu_scrolling {
+            k.menu_scrolling = menu_scrolls;
+            if menu_scrolls {
+                k.log.line(&alloc::format!("MENU the page reads {}: the wheel scrolls it as well as stepping", k.menu_scroll.line(now)));
+            }
+        }
         let call = k.phone_call.step(now, k.phone_on, hooks::learn::read_within);
         if call != k.phone_call_on {
             k.phone_call_on = call;
@@ -2577,8 +2680,15 @@ mod game {
             });
         }
         k.phone_browsed = phone_here;
+        // Its camera: the wheel zooms (phone_camera.rs).
+        let can_photo = focus.is_some() && matches!(state, "foot" | "passenger") && !on_map && !minigame && !arcade && !pad_mode;
+        hooks::learn::set_tracking(hooks::learn::PHONE_CAMERA_READS, can_photo);
+        let phone_camera = k.phone_camera.step(now, can_photo, hooks::learn::read_within);
+        if core::mem::replace(&mut k.phone_camera_on, phone_camera) != phone_camera {
+            k.log.line(if phone_camera { "PHONE camera open: the wheel zooms" } else { "PHONE camera closed" });
+        }
         // The wheel scrolls the page when the open app reads a right stick (phone_scroll.rs).
-        let phone_scrolls = if phone_here {
+        let phone_scrolls = if phone_here && !phone_camera {
             k.phone_scroll.step(now, hooks::learn::read_within)
         } else {
             k.phone_scroll = Default::default();
@@ -2753,10 +2863,50 @@ mod game {
             }
         }
         let aim = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here && !photo && !arcade;
+        // Photo mode from a vehicle has the keys it has on foot (photo_car.rs).
+        hooks::learn::set_tracking(hooks::learn::PHOTO_CAR_READS, in_vehicle && state != "passenger");
+        let photo_car = k.photo_watch.step(now, state, hooks::learn::read_recently);
+        if core::mem::replace(&mut k.photo_car, photo_car) != photo_car {
+            k.log.line(if photo_car { "PHOTO photo mode in a vehicle: the keys are the ones on foot" } else { "PHOTO over" });
+        }
+        // The mouse switched between the camera and the right stick by hand (rstick.rs).
+        let stick_key = k.cfg.right_stick_key.is_some_and(|c| held.contains(&c));
+        let stick_pressed = stick_key && !core::mem::replace(&mut k.right_stick_down, stick_key);
+        k.right_stick_down = stick_key;
+        let stick_was = k.right_stick_on;
+        if stick_pressed && state != "menu" && !phone_here {
+            k.right_stick_on = !k.right_stick_on;
+        }
+        if !world || k.cfg.right_stick_key.is_none() {
+            k.right_stick_on = false;
+        }
+        if k.right_stick_on != stick_was {
+            k.log.line(if k.right_stick_on { "RSTICK switched on by its key: the mouse is the right stick" } else { "RSTICK switched off: the mouse is the camera's" });
+            if world {
+                let key = k.cfg.right_stick_key.map(config::key_name).unwrap_or_default();
+                let text = if k.right_stick_on {
+                    alloc::format!("Mouse as right stick: press {key} for the normal camera.")
+                } else {
+                    String::from("Mouse back on the camera.")
+                };
+                // SAFETY: the supported image is mapped at `base`; this is the per-frame step.
+                if let Err(e) = unsafe { crate::toast::post(base, &text) } {
+                    k.log.line(&alloc::format!("TOAST not shown: {e}"));
+                }
+            }
+        }
+        // Studying a character (aim + C): the look actions are pushed there too (rstick.rs), until the
+        // aim is let go.
+        let can_study = state == "foot" && world && !phone_here && k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off;
+        hooks::learn::set_tracking(hooks::learn::STUDY_READS, can_study);
+        let study = k.study_watch.step(now, can_study, |id| hooks::learn::read_within(id, 3));
+        if core::mem::replace(&mut k.study, study) != study {
+            k.log.line(if study { "STUDY a character is being studied: the mouse turns the view" } else { "STUDY over" });
+        }
         // A car shop uses the same navigation as on foot, including the stick axes on WASD.
         let car_shop = state == "car" && (shop_tabs || shop_accept);
         // Keep the menu aliases under [photo] even when the game has returned the pad.
-        let binding_state = if photo { "menu" } else if car_shop { "foot" } else { state };
+        let binding_state = if photo { "menu" } else if car_shop || photo_car { "foot" } else { state };
         let mut chain = k.cfg.chain(binding_state, aim);
         // The viewfinder closes the phone HUD but still polls the flash binding.
         // The physical key reaches the host directly, independently of the alias.
@@ -2789,7 +2939,8 @@ mod game {
             k.log.line(if blocked != 0 { "VIEWFINDER flash only" } else { "VIEWFINDER holster restored" });
         }
         // A key holding the weapon wheel (Tab = pad:LB): the [wheel] section first, no aim layer.
-        let wheel_key = !arcade && held.iter().any(|&c| {
+        let phone_cam_keys = phone_camera && !phone_here && k.cfg.has_section("phone_camera");
+        let wheel_key = !arcade && !phone_cam_keys && held.iter().any(|&c| {
             if flash == Some(c) { return false; }
             k.cfg.lookup(&chain, c).is_some_and(Config::holds_wheel)
                 || k.cfg.keybind.iter().any(|(n, kc)| *kc == c && n == "OPEN_WHEEL_MENU")
@@ -2824,7 +2975,7 @@ mod game {
             layers.insert(0, String::from("melee"));
         }
         // The world map, the lockpick minigames and the cue ball have sections of their own, as layers.
-        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (photo, "photo")] {
+        for (on, n) in [(on_map, "map"), (lockpick, "minigame"), (pool_ball, "pool_ball"), (pool_cue, "pool_cue"), (fly, "fly"), (drone_keys, "drone"), (phone_cam_keys, "phone_camera"), (photo, "photo")] {
             if on && k.cfg.has_section(n) && !layers.iter().any(|l| l == n) {
                 layers.push(String::from(n));
             }
@@ -2832,9 +2983,9 @@ mod game {
         for n in &layers {
             chain = k.cfg.with_layer(chain, n);
         }
-        // E doesn't open [talk] while the game already has a mouse button that it binds: that would
+        // Y doesn't open [talk] while the game already has a mouse button that it binds: that would
         // let go of the button. In a taxi, the right mouse button held shows the driver's options and
-        // E held with it skips the ride (#43).
+        // a key held with it skips the ride (#43).
         k.talk_shut.retain(|c| held.contains(c));
         for &c in &held {
             if k.down.get(&c).copied().unwrap_or(false) || k.talk_shut.contains(&c) {
@@ -2847,6 +2998,14 @@ mod game {
         }
         // Held keys' layers, looked up with the toggled ones in front (a layer's key can name
         // another layer, e.g. [radio] Mouse2 = layer:radio_tabs).
+        // The phone's camera has the wheel; nothing else hears it.
+        let camera_wheel: Vec<u16> = if phone_camera && !phone_here {
+            let codes = held.iter().copied().filter(|c| matches!(*c, config::WHEEL_UP | config::WHEEL_DOWN)).collect();
+            held.retain(|c| !matches!(*c, config::WHEEL_UP | config::WHEEL_DOWN));
+            codes
+        } else {
+            Vec::new()
+        };
         let layer_keys: Vec<u16> = held.iter().copied()
             .filter(|&c| !k.arcade_buttons.owns(c) && !(phone_here && phone_mouse(c)) && !k.talk_shut.contains(&c)).collect();
         let (with_held, held_layers) = k.cfg.with_held_layers(chain, &layers, &layer_keys);
@@ -2957,6 +3116,17 @@ mod game {
         if shop_tabs && held.contains(&k.shop_prev_key) {
             virt.push(0x7C); // The native previous-tab slot (F13).
         }
+        if menu_scrolls {
+            // Beside the arrow the notch sends anyway ([menu] WheelUp / WheelDown): a list steps, a
+            // page of text scrolls.
+            for code in [config::WHEEL_UP, config::WHEEL_DOWN] {
+                if held.contains(&code) {
+                    for (id, v) in k.menu_scroll.feed(now, code == config::WHEEL_UP, k.cfg.mouse.phone_scroll_strength) {
+                        *values.entry(id).or_insert(0.0) += v;
+                    }
+                }
+            }
+        }
         if let Some(menu) = phone_menu.as_deref() {
             let strength = k.cfg.mouse.phone_scroll_strength;
             for code in [0x01, 0x02, config::WHEEL_UP, config::WHEEL_DOWN] {
@@ -2977,6 +3147,9 @@ mod game {
                 }
             }
         }
+        for &code in &camera_wheel {
+            virt.extend(crate::phone_camera::wheel_keys(&k.cfg, code));
+        }
         // The wheel on a scope's zoom keys: one press for as long as it turns (scope.rs), not the
         // queued notches; none of those are left to switch weapons when the aim ends.
         let passenger = state == "passenger" && kind == 5 && focus.is_some()
@@ -2994,7 +3167,7 @@ mod game {
             }
         }
         let mut zooming = None;
-        if let ([Some(zoom_in), Some(zoom_out)], false) = (zoom_keys, phone_here || photo || arcade) {
+        if let ([Some(zoom_in), Some(zoom_out)], false) = (zoom_keys, phone_here || phone_camera || photo || arcade) {
             held.retain(|&code| !matches!(code, config::WHEEL_UP | config::WHEEL_DOWN));
             k.wheel_queue = 0;
             k.wheel_until = [0; 2];
@@ -3048,6 +3221,7 @@ mod game {
             .filter(|&c| !k.arcade_buttons.owns(c) && !(phone_here && phone_mouse(c))).collect();
         let driving = binding_state == "car" && kind == 0 && keyboard_live && !overlay && !minigame && throttle > 0.0;
         let ramp = k.car_throttle.step(now, driving, &k.cfg, &chain, &routed_held);
+        k.repeat_from.retain(|c, _| held.contains(c));
         for &code in &held {
             if photo && !k.cfg.binds_in("photo", code) {
                 if let Some(id) = crate::photo::zoom(&k.cfg, code) {
@@ -3100,7 +3274,18 @@ mod game {
                 }
             }
             for t in targets {
-                if t.toggle || t.short || t.hold {
+                if t.toggle || t.short || t.hold || t.double {
+                    continue;
+                }
+                if t.repeat {
+                    let from = *k.repeat_from.entry(code).or_insert(now);
+                    if crate::tap_hold::repeat_on(now.saturating_sub(from), t.window) {
+                        match &t.what {
+                            What::Action(_, Some(id), v) => *values.entry(*id).or_insert(0.0) += level(*v),
+                            What::Key(c) => virt.push(*c),
+                            _ => {}
+                        }
+                    }
                     continue;
                 }
                 let (on, off) = match t.window {
@@ -3144,6 +3329,7 @@ mod game {
             k.key_taps.push((alias, now, now + k.cfg.tap_ms));
             host::log::line(format_args!("truekeys: hold prompt, short release, sending melee tap"));
         }
+        k.tap_hold.double_ms = k.cfg.double_ms;
         let tap_hold_step = k.tap_hold.step(
             now,
             k.cfg.hold_ms,
@@ -3385,7 +3571,7 @@ mod game {
         let live = play_cursor && !phone_nav && !pad_mode;
         let menu_blocks_look = k.picker_open || shop_accept;
         let camera_mode = k.photo.camera(k.cfg.mouse.camera);
-        let native = camera_mode == CameraMode::Native && crate::LOOK_HOOKED.load(Ordering::Relaxed);
+        let native = camera_mode == CameraMode::Native && crate::LOOK_HOOKED.load(Ordering::Relaxed) && !k.fly_look;
         camera::NATIVE_Y_FACTOR.store(k.cfg.mouse.vertical_sensitivity.to_bits(), Ordering::Relaxed);
         // With a controller the right stick looks as the game has it: coasting, the vehicle
         // camera swinging back.
@@ -3434,15 +3620,16 @@ mod game {
         };
         let pressure_down = k.pressure_toggle.step(pressure_key, pressure_live, now, pressure_dy);
         // A plane with the mouse as its stick (plane.rs), unless the look key is held.
-        let plane = live && world && !photo && crate::plane::pilot(kind, state, interrupted)
+        let heli = state == "heli" && k.cfg.mouse.heli_steer && !drone && !interrupted;
+        let plane = live && world && !photo && !photo_car && (heli || crate::plane::pilot(kind, state, interrupted) && k.cfg.mouse.plane_steer)
             && !phone_here && !wheel_now && !radio
             && !menu_blocks_look && !pressure_down && !minigame && !arcade && !cable
-            && k.cfg.mouse.plane_steer && !k.cfg.plane_look_key.is_some_and(|l| held.contains(&l));
+            && !k.cfg.plane_look_key.is_some_and(|l| held.contains(&l));
         let plane_dt = now.saturating_sub(core::mem::replace(&mut k.plane_ms, now));
         if plane != k.plane {
             k.plane = plane;
             k.plane_stick = Default::default();
-            k.log.line(if plane { "PLANE the mouse is the stick: up / down pitch, sideways the rudder" } else { "PLANE mouse steering suspended" });
+            k.log.line(if plane { "PLANE the mouse is the stick: up / down pitch, sideways the rudder (a helicopter: the roll)" } else { "PLANE mouse steering suspended" });
         }
         // Steering a plane, the camera swings back behind it (the game's): the mouse doesn't move it.
         camera::AUTO_CENTER_MODE.store(if plane { 0 } else { k.cfg.mouse.vehicle_auto_center }, Ordering::Relaxed);
@@ -3579,6 +3766,20 @@ mod game {
                 *values.entry(id).or_insert(0.0) += v;
             }
             k.cam_pending = None;
+        } else if drone && live && !wheel_now {
+            // The helicopter / drone turns on the right stick (LOOK_LR): the sideways mouse is
+            // that stick, and up/down is LOOK_UD as a stick, so the camera doesn't take the
+            // mouse here (its heading would not turn the vehicle).
+            camera::NATIVE_ON.store(false, Ordering::Release);
+            let (dx, dy) = camera::take();
+            let m = k.cfg.mouse;
+            let (x, y) = k.drone_stick.step_look((dx, dy), m.drone_sensitivity, m.vertical_sensitivity, drone_dt, m.invert_y);
+            for (id, v) in [(k.ids.look_lr, x), (k.ids.look_ud, y)] {
+                if let (Some(id), true) = (id, v != 0.0) {
+                    *values.entry(id).or_insert(0.0) += v;
+                }
+            }
+            k.cam_pending = None;
         } else if pool_shot && live && !wheel_now {
             // The shot's view (pool.rs): the camera stays, A / D turn the cue. Adjusting the cue, the
             // mouse moves the point it hits.
@@ -3602,9 +3803,20 @@ mod game {
             // A plane steered by the mouse (plane.rs): the camera stays behind it.
             camera::NATIVE_ON.store(false, Ordering::Release);
             let m = k.cfg.mouse;
-            for (id, v) in k.plane_stick.step(camera::take(), m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y) {
+            let counts = camera::take();
+            let fed: Vec<(usize, f32)> = if state == "heli" {
+                k.plane_stick.step_heli(counts, m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y).collect()
+            } else {
+                k.plane_stick.step(counts, m.plane_sensitivity, m.vertical_sensitivity, plane_dt, m.invert_y).collect()
+            };
+            for (id, v) in fed {
                 *values.entry(id).or_insert(0.0) += v;
             }
+            k.cam_pending = None;
+        } else if (k.right_stick_on || (k.study && !native)) && live && !wheel_now {
+            // Switched to the right stick (rstick.rs, below): the camera stays.
+            camera::NATIVE_ON.store(false, Ordering::Release);
+            let _ = camera::take();
             k.cam_pending = None;
         } else if native && live && !wheel_now && !menu_blocks_look {
             // The cameras take the counts themselves (camera.rs look_pull), inside their update.
@@ -3619,6 +3831,7 @@ mod game {
             camera::NATIVE_SCALE.store((camera::RADIANS_PER_COUNT * mult).to_bits(), Ordering::Relaxed);
             camera::NATIVE_INVERT.store(m.invert_y, Ordering::Relaxed);
             camera::NATIVE_ZOOM_SCALE.store(m.zoom_scale, Ordering::Relaxed);
+            camera::NATIVE_ALONE.store(k.study, Ordering::Relaxed);
             camera::NATIVE_ON.store(true, Ordering::Release);
             if k.wheel_was_open {
                 hooks::set_right_stick(None);
@@ -3645,6 +3858,14 @@ mod game {
                     k.menu_on = true;
                     k.log.line("MENU hover on: the item under the mouse gets the focus");
                 }
+            }
+            // A remote desktop moves the Windows cursor with no relative counts (issue 171): there
+            // the cursor's own movement counts.
+            let at = if on_map && !host::os::cursor_pinned() { focus.and_then(host::os::cursor_in_client).filter(|c| c.2).map(|(x, y, _)| (x, y)) } else { None };
+            let before = core::mem::replace(&mut k.map_cursor_at, at);
+            let (mut mdx, mut mdy) = (mdx, mdy);
+            if let (Some((x, y)), Some((x0, y0)), (0, 0)) = (at, before, (mdx, mdy)) {
+                (mdx, mdy) = (((x - x0) * 1920.0) as i32, ((y - y0) * 1080.0) as i32);
             }
             if on_map && (mdx, mdy) != (0, 0) {
                 // The map's cursor follows the mouse (counts as pixels of a 1920 x 1080 screen); past a
@@ -3685,6 +3906,9 @@ mod game {
                         CameraMode::Off
                     };
                     k.cam_pending = None;
+                } else if k.fly_look && cfg_mouse.camera != CameraMode::Off {
+                    // The fly turns by the look actions only (fly.rs).
+                    cfg_mouse.camera = CameraMode::Look;
                 } else if cfg_mouse.camera == CameraMode::Native {
                     // Not hooked: the old way.
                     cfg_mouse.camera = CameraMode::Direct;
@@ -3696,6 +3920,40 @@ mod game {
             } else {
                 k.cam_pending = None;
                 hooks::set_right_stick(None);
+            }
+        }
+        // The mouse as the right stick, for what the cameras don't pass it on to (rstick.rs).
+        let stick_counts = camera::take_stick();
+        let stick_dt = now.saturating_sub(core::mem::replace(&mut k.right_stick_ms, now));
+        let look_idle = crate::LOOK_HOOKED.load(Ordering::Relaxed)
+            && sys::now_us().saturating_sub(camera::LOOK_SEEN_US.load(Ordering::Relaxed)) > crate::rstick::IDLE_US;
+        let stick_feed = crate::rstick::feed(crate::rstick::Situation {
+            on: k.cfg.mouse.right_stick && k.cfg.mouse.camera != CameraMode::Off,
+            manual: k.right_stick_on || k.study,
+            free: live && world && !wheel_now && !pressure_down && !minigame && !arcade && !cable && !drone && !pool_shot && !plane && !k.fly_look && !photo && !shop_preview
+                && !phone_here && !k.picker_open && !k.fishing_active,
+            idle: look_idle,
+            shop: shop_accept,
+            looks: k.cfg.mouse.camera == CameraMode::Look && !k.right_stick_on && !k.study && !menu_blocks_look,
+        });
+        if stick_feed != k.right_stick_feed {
+            k.right_stick_feed = stick_feed;
+            k.log.line(match stick_feed {
+                crate::rstick::Feed::None => "RSTICK off: something else has the mouse",
+                crate::rstick::Feed::Beside => "RSTICK the camera has the mouse; screens and minigames get it too",
+                crate::rstick::Feed::Whole => "RSTICK the mouse is the right stick, the look actions included",
+            });
+        }
+        {
+            let m = k.cfg.mouse;
+            let turned = k.study && native && !k.right_stick_on;
+            let sens = if turned { crate::rstick::STUDY_SENSITIVITY } else { m.right_stick_sensitivity * if aim { m.aim_sensitivity } else { 1.0 } };
+            let mut fed = k.right_stick.step(stick_feed, stick_counts, sens, m.vertical_sensitivity, stick_dt, m.invert_y);
+            if turned {
+                crate::rstick::study_push(&mut fed);
+            }
+            for (id, v) in fed {
+                *values.entry(id).or_insert(0.0) += v;
             }
         }
         // The overlay may have a window of its own in front: the cursor is the game window's work.
@@ -4225,6 +4483,8 @@ mod game {
                         alloc::format!("short:{w}")
                     } else if t.hold {
                         alloc::format!("hold:{w}")
+                    } else if t.double {
+                        alloc::format!("double:{w}")
                     } else if t.toggle {
                         alloc::format!("toggle:{w}")
                     } else {
@@ -4595,6 +4855,11 @@ mod game {
                 cable_stick: Default::default(),
                 cable_ms: 0,
                 cable_watch_ms: 0,
+                drone: false,
+                drone_stick: Default::default(),
+                drone_mute: Vec::new(),
+                drone_ms: 0,
+                drone_watch_ms: 0,
                 pressure_states_ms: 0,
                 meter_ui: crate::ui::Meter::default(),
                 reads_seen: Vec::new(),
@@ -4631,6 +4896,22 @@ mod game {
                 pool_watch_ms: 0,
                 plane: false,
                 plane_stick: Default::default(),
+                right_stick: Default::default(),
+                right_stick_on: false,
+                right_stick_down: false,
+                right_stick_ms: 0,
+                right_stick_feed: Default::default(),
+                study_watch: Default::default(),
+                study: false,
+                menu_scroll: Default::default(),
+                menu_scrolling: false,
+                fly_watch: Default::default(),
+                photo_watch: Default::default(),
+                photo_car: false,
+                fly: false,
+                fly_look: false,
+                repeat_from: BTreeMap::new(),
+                map_cursor_at: None,
                 plane_ms: 0,
                 arcade: false,
                 arcade_game: None,
@@ -4682,6 +4963,8 @@ mod game {
                 phone_browsed: false,
                 phone_nav_was: false,
                 phone_call: Default::default(),
+                phone_camera: Default::default(),
+                phone_camera_on: false,
                 phone_call_on: false,
                 phone_buttons: [false; 2],
                 phone_scan_at: 0,

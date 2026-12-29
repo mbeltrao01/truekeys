@@ -68,7 +68,7 @@ const RIGHT_STICK_CALL: u32 = 0x007A_4689;
 
 /// Actions in the game's table (ids index the counters).
 pub const ACTIONS: usize = crate::config::ACTION_COUNT;
-pub const SLOTS: usize = 64;
+pub const SLOTS: usize = 112;
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 
@@ -325,8 +325,12 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
             learn::source(state as usize, src);
         }
     }
-    // Overlay mode: every action is let go, with nothing in its history.
-    if crate::overlay::on() {
+    // The fly's height and the drone's down key (fly.rs): only what the mod sends, not the key the
+    // game has on it.
+    let muted = crate::fly::muted(state as usize);
+    // Overlay mode: every action is let go, with nothing in its history. The same for a muted one
+    // the mod doesn't send.
+    if crate::overlay::on() || (muted && find_slot(state as usize).is_none()) {
         let mut copy = original.read_unaligned();
         copy[..4].fill(0);
         let cell = &CELLS[CELL_AT.fetch_add(1, Ordering::Relaxed) % CELLS.len()];
@@ -365,7 +369,7 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
     let mut copy = original.read_unaligned();
     // The game's own values of a pressure action at the meter's level (the mod's `*level` values
     // have it already).
-    if let Some((m, p)) = pressure {
+    if let Some((m, p)) = if muted { Some((0.0, 0.0)) } else { pressure } {
         copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
         copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
     }
@@ -412,7 +416,7 @@ unsafe extern "system" fn digital_press(action: *const u8) -> bool {
     }
     let base = BASE.load(Ordering::Relaxed);
     let native: unsafe extern "system" fn(*const u8) -> bool = core::mem::transmute(base + DIGITAL_PRESS as usize);
-    if native(action) {
+    if native(action) && !(!action.is_null() && crate::fly::muted(action as usize + 0xD0)) {
         if !action.is_null() {
             learn::hit(action as usize + 0xD0);
             // A pressure action with the meter at (about) zero: let go, so raising the meter again
@@ -464,13 +468,22 @@ pub mod learn {
     pub const RADIO_READS: u32 = 16;
     pub const POOL_READS: u32 = 32;
     pub const PHONE_READS: u32 = 64;
+    pub const DRONE_READS: u32 = 128;
     /// An arcade game is open (arcade.rs): its candidate stick axes are watched.
-    pub const ARCADE_READS: u32 = 128;
+    pub const ARCADE_READS: u32 = 1024;
     pub const BINOCULAR_READS: u32 = 256;
     pub const GRATE_READS: u32 = 512;
     pub const PAUSE_READS: u32 = 2048;
     pub const PHOTO_READS: u32 = 4096;
     pub const SHOP_LOOK_READS: u32 = 1 << 16;
+    pub const FLY_READS: u32 = 1 << 17;
+    /// Photo mode opened from a vehicle (photo_car.rs).
+    pub const PHOTO_CAR_READS: u32 = 1 << 18;
+    pub const MAP_READS: u32 = 1 << 19;
+    /// On foot: whether a character is being studied (rstick.rs).
+    pub const STUDY_READS: u32 = 1 << 20;
+    /// phone_camera.rs.
+    pub const PHONE_CAMERA_READS: u32 = 1 << 21;
 
     pub fn set_tracking(mask: u32, enabled: bool) {
         let current = READ_TRACKING.load(Ordering::Relaxed) & mask != 0;
@@ -510,7 +523,7 @@ pub mod learn {
             let tab = tracking & PAUSE_READS != 0 && crate::pause_scroll::watches_action(id);
             let arcade = tracking & ARCADE_READS != 0 && crate::arcade::watches_action(id);
             let phone = tracking & PHONE_READS != 0 && crate::phone_scroll::watches_action(id);
-            if grate || photo || tab || binoculars || arcade || phone || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
+            if grate || photo || tab || binoculars || arcade || phone || tracking & LOG_READS != 0 || crate::fishing::watches_action(id) || crate::meter::watches_action(id) || crate::cable::watches_action(id) || crate::drone::watches_action(id) || crate::fly::watches_action(id) || crate::photo_car::watches_action(id) || crate::rstick::watches_action(id) || crate::phone_camera::watches_action(id) || crate::worldmap::watches_action(id) || crate::radiomenu::watches_action(id) || crate::pool::watches_action(id) || crate::phone_call::watches_action(id) {
                 READ[id].store(frame(), Ordering::Relaxed);
             }
         }
@@ -1161,6 +1174,9 @@ pub static CABLE_FRAME: AtomicU32 = AtomicU32::new(0);
 /// pool.rs: the same for the pool table's modes.
 pub static POOL_STATE: AtomicUsize = AtomicUsize::new(0);
 pub static POOL_FRAME: AtomicU32 = AtomicU32::new(0);
+/// drone.rs: the same for the helicopter's right stick.
+pub static DRONE_STATE: AtomicUsize = AtomicUsize::new(0);
+pub static DRONE_FRAME: AtomicU32 = AtomicU32::new(0);
 
 #[inline(always)]
 fn minigame_seen(state: usize) {
@@ -1169,6 +1185,9 @@ fn minigame_seen(state: usize) {
     }
     if POOL_STATE.load(Ordering::Relaxed) == state {
         POOL_FRAME.store(learn::frame(), Ordering::Relaxed);
+    }
+    if DRONE_STATE.load(Ordering::Relaxed) == state {
+        DRONE_FRAME.store(learn::frame(), Ordering::Relaxed);
     }
     if MEDITATION_STATES.iter().any(|s| s.load(Ordering::Relaxed) == state) {
         MEDITATION_FRAME.store(learn::frame(), Ordering::Relaxed);

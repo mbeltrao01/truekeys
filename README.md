@@ -13,6 +13,11 @@
   <a href="https://fivenine.github.io/truekeys/"><img src="docs/img/open-map.svg" alt="Open the interactive control map" height="56"></a>
 </p>
 
+> **This is a community fork** of [FiveNine/truekeys](https://github.com/FiveNine/truekeys), kept by
+> [mbeltrao01](https://github.com/mbeltrao01). Version 0.11.0 is FiveNine's main branch of 27 December
+> 2026 (its app and default keys) with this fork's controls on top. See
+> [What this fork adds](#what-this-fork-adds).
+
 Native keyboard & mouse controls for one console build of a game that PC hosts can run.
 
 **Installer language:** The installer and bindings editor default to English. In **Settings →
@@ -156,6 +161,31 @@ lockpick minigames, and button prompts show keycaps instead of controller button
 Nothing from the game is included, and the game's exe isn't changed: the installer puts truekeys
 next to **your own copy** of the game (`game.exe`, the supported build below), and your host runs
 the game as it always has.
+
+## What this fork adds
+
+The automated tests cover all of this. After the merge into 0.11.0 none of it has been tried in the
+game yet; "was confirmed" is about 0.10.6.
+
+- The mission drone and the fly turn with the mouse, with keys of their own (`[drone]`, `[fly]`).
+- `double:` (a double press) and `repeat(a-b):` targets, and eight more spare keys, F25 to F32.
+- The mouse moves the view while a character is being studied (was confirmed).
+- The phone's camera: the wheel zooms, and with a `[phone_camera]` section its light has its own key
+  (was confirmed).
+- The mouse is the right stick where no camera takes it (`right_stick`), by hand with `right_stick_key`.
+- `heli_steer`: a helicopter on the mouse. Photo mode opened from a vehicle has the keys it has on foot.
+- The wheel scrolls a menu's long pages (`menu_scroll`), the keypad's direction keys can be set, and
+  prompts mark a key that is held or pressed twice.
+- With `vodka = on`, `NativeActions`, `KeyboardDriving`, `WheelWeaponSwitch` and `AutoPadLayout` are
+  switched off as well as `Enabled`.
+- Two presets to import: [community](config/presets/community.ini) (0.10.6's default keys) and
+  [mbeltrao01](config/presets/mbeltrao01.ini).
+
+Left out: 0.10's own app, and its Wayland keyboard and cursor for PengVIn, which clash with newer
+fixes upstream.
+
+vodka-continued: use **Settings > Graphics > Renderer > Legacy**. The Native renderer brings its own copy
+of the library truekeys stands in for, so truekeys isn't expected to load there.
 
 ## Supported build
 

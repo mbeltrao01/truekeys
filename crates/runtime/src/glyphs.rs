@@ -107,10 +107,25 @@ fn group_icon(text: &str) -> Option<u32> {
         truekeys_controls::runtime::note_photo_hint();
     }
     let icon = GROUP_ICONS.iter().find(|(t, _)| t.eq_ignore_ascii_case(name)).map(|&(_, i)| i)?;
-    Some(if icon == ARROWS_UD_ICON { style_switch_icon(truekeys_controls::runtime::wheel_open()) } else { icon })
+    Some(if icon == ARROWS_UD_ICON { style_switch_icon(truekeys_controls::runtime::wheel_open() || phone_camera() && camera_wheel_zooms()) } else { icon })
 }
 
-/// The style switch's icon: the arrow keys send it everywhere; while a key holds the weapon wheel,
+/// When a prompt last asked for the phone camera's shutter ([`win::now_ms`]).
+static PHOTO_PROMPT: AtomicU64 = AtomicU64::new(0);
+
+/// The phone's camera is up. Its prompts are drawn as it opens, the shutter's first, about half a
+/// second before the controls are sure and put `[phone_camera]` in front.
+fn phone_camera() -> bool {
+    let asked = PHOTO_PROMPT.load(Ordering::Relaxed);
+    truekeys_controls::runtime::layer_on("phone_camera") || asked != 0 && win::now_ms().saturating_sub(asked) < 1_000
+}
+
+/// The wheel presses the Up key in the phone's camera, its zoom (what it has in `[menu]`).
+fn camera_wheel_zooms() -> bool {
+    STATE.try_lock().is_some_and(|g| g.as_ref().is_some_and(|st| icons::menu_wheel_is_up(&st.cfg)))
+}
+
+/// The style switch's icon (and the phone camera's zoom): the arrow keys send it everywhere; while a key holds the weapon wheel,
 /// [wheel] puts it on the scroll wheel too (`WheelUp = tap:key:Up`), which the wheel shows instead.
 fn style_switch_icon(wheel_open: bool) -> u32 {
     if wheel_open { SCROLL_ICON } else { ARROWS_UD_ICON }
@@ -264,6 +279,7 @@ fn refresh(st: &mut State) {
             log::set_enabled(cfg.log || cfg.log_reads);
             log::line(format_args!("settings: {INI} read ({} problem lines)", notes.len()));
             st.replace_settings(stamp, cfg);
+            set_walk_stick_icons(st);
             changed = true;
         }
     }
@@ -389,6 +405,8 @@ pub unsafe fn install(base: usize) {
             let class = alloc::format!("Main_Button_{}", icons::ZQSD_BASE + 12);
             ZQSD_PICTURES.store(lib.windows(class.len()).any(|w| w == class.as_bytes()), Ordering::Relaxed);
             DVORAK_PICTURES.store(icons::has_dvorak_sticks(lib), Ordering::Relaxed);
+            let class = alloc::format!("Main_Button_{}", icons::HOLD_BASE);
+            PRESS_PICTURES.store(lib.windows(class.len()).any(|w| w == class.as_bytes()), Ordering::Relaxed);
             log::line(format_args!("library: {LIBRARY} loaded ({} bytes), {} keycaps", lib.len(), st.keycaps.len()));
         }
         Some(_) => log::line(format_args!("library: {LIBRARY} is not a movie; the game's is used")),
@@ -536,7 +554,7 @@ unsafe fn write_atm_amount_icons(text: &str, list: *mut u32) -> bool {
 
 /// The key the player presses for `action` now (in this state, else in any).
 fn key_now(st: &State, action: &str) -> Option<u16> {
-    icons::key_for_action(&st.cfg, st.state, action).or_else(|| icons::key_for_action_anywhere(&st.cfg, action))
+    icons::key_for_action(&st.cfg, st.state, action).or_else(|| icons::key_press_anywhere(&st.cfg, action).map(|(key, _)| key))
 }
 
 /// Axes whose prompt shows both keys side by side (negative, then positive): the stash's
@@ -582,6 +600,8 @@ static PAD_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::Atomic
 static ZQSD_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// The loaded library includes all five Dvorak combinations.
 static DVORAK_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// The library loaded has the keycaps marked for a hold and a double press (icons::HOLD_BASE).
+static PRESS_PICTURES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// What each left-stick icon with keys on it shows for the player's walk keys (icons::walk_sticks
 /// order; 0: the game's number), refreshed with the button map.
 static WALK_STICK_ICONS: [AtomicU32; 9] = [const { AtomicU32::new(0) }; 9];
@@ -658,6 +678,14 @@ fn keycap_for(st: &mut State, action: &str, token: &str) -> Option<u32> {
     if st.state == "foot" && !token.contains(',') {
         truekeys_controls::runtime::note_door_hint(action);
     }
+    if action == "VIEWFINDER_TAKE_PHOTO" {
+        PHOTO_PROMPT.store(win::now_ms(), Ordering::Relaxed);
+    } else if phone_camera() {
+        if let Some(key) = icons::phone_camera_key(&st.cfg, action) {
+            log_once(&alloc::format!("camera {action}"), format_args!("keycaps: phone camera {token} ({action}) -> {}", crate::config::key_name(key)));
+            return st.keycaps.iter().position(|&c| c == key).map(|i| icons::KEYCAP_BASE + i as u32);
+        }
+    }
     if icons::fishing_reel_hint(token) {
         log_once("fishing reel hint", format_args!("keycaps: fishing reel {token} -> scroll icon {SCROLL_ICON}"));
         return Some(SCROLL_ICON);
@@ -710,14 +738,21 @@ fn keycap_for(st: &mut State, action: &str, token: &str) -> Option<u32> {
     }
     // A key for the action in this state; else in any state (a minigame can take the player's
     // controls while its prompt is up: the rev ring asks for the car's accelerate in "foot").
-    let key = icons::key_for_action(&st.cfg, state, action).or_else(|| icons::key_for_action_anywhere(&st.cfg, action));
-    let cap = key.and_then(|k| st.keycap(k));
+    let key = icons::key_press_for_action(&st.cfg, state, action).or_else(|| icons::key_press_anywhere(&st.cfg, action));
+    let marks = PRESS_PICTURES.load(Ordering::Relaxed);
+    let cap = key.and_then(|(k, press)| Some(icons::keycap_icon((st.keycap(k)? - icons::KEYCAP_BASE) as usize, press, action, marks)));
     if st.caps.len() > 2000 {
         st.caps.clear();
     }
     st.caps.insert((String::from(action), state), cap);
     if st.remember_token(token) {
-        let shown = key.map(crate::config::key_name).unwrap_or_else(|| String::from("-"));
+        let shown = key.map_or_else(|| String::from("-"), |(k, press)| {
+            crate::config::key_name(k) + match press {
+                icons::Press::Plain => "",
+                icons::Press::Hold => " (hold)",
+                icons::Press::Double => " (double)",
+            }
+        });
         log::line(format_args!("keycaps: token {token} ({action}) in {state} -> key {shown}, icon {cap:?}"));
     }
     cap
@@ -1085,7 +1120,11 @@ fn refresh_confirmation_hint(widget: usize, token: &str, fingerprint: u64, now: 
         | "INPUT_GAME_MENU_TAB_LEFT_ALT" | "INPUTHC_0x56b16645"
         | "INPUT_GAME_MENU_TAB_RIGHT_ALT" | "INPUTHC_0xe4530f9e");
     let glyphs = if shop_tab {
-        truekeys_controls::runtime::shop_hints().0.then_some(0)
+        if truekeys_controls::runtime::layer_on("phone_camera") {
+            Some(1) // drawn before the section was in front: asked again
+        } else {
+            truekeys_controls::runtime::shop_hints().0.then_some(0)
+        }
     } else if matches!(name, "INPUT_VEH_ACCELERATE" | "INPUTHC_0x5b9fd4e2"
         | "INPUT_VEH_CAR_ACCELERATE" | "INPUTHC_0xb9f544b0") {
         truekeys_controls::runtime::shop_throttle_key().map(u32::from)
@@ -1160,6 +1199,7 @@ unsafe extern "system" fn hint_pre_update(w: usize, b: usize) -> u64 {
     let atm = truekeys_controls::runtime::atm_hints();
     let check_confirm = atm != [false; 2]
         || truekeys_controls::runtime::shop_hints().0
+        || truekeys_controls::runtime::layer_on("phone_camera")
         || truekeys_controls::runtime::shop_throttle_key().is_some()
         || (last != 0 && now.saturating_sub(last) < 1_000);
     if flags & 0x600 != 0 || (!check_confirm && (count != 0 || flags & 2 != 0)) {

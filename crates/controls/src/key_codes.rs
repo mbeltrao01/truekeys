@@ -4,7 +4,7 @@ pub const MOUSE_BUTTONS: &[u16] = &[0x01, 0x02, 0x04, 0x05, 0x06];
 pub const WHEEL_UP: u16 = 0x100;
 pub const WHEEL_DOWN: u16 = 0x101;
 
-/// Key names (case does not matter) besides single letters/digits and F1-F24.
+/// Key names (case does not matter) besides single letters/digits and F1-F32 (F25-F32: spare codes, config::is_spare).
 pub(crate) const KEYS: &[(&str, u16)] = &[
     ("Mouse1", 0x01),
     ("Mouse2", 0x02),
@@ -72,7 +72,7 @@ pub fn key_code(name: &str) -> Option<u16> {
         return Some(u16::from(b[0].to_ascii_uppercase()));
     }
     if let Some(n) = name.strip_prefix(['F', 'f']).and_then(|n| n.parse::<u16>().ok()) {
-        if (1..=24).contains(&n) {
+        if (1..=32).contains(&n) {
             return Some(0x6F + n);
         }
     }
