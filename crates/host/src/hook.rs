@@ -141,3 +141,73 @@ pub unsafe fn redirect(base: usize, site: u32, target: u32, to: usize) -> bool {
     true
 }
 
+/// The code of a detour that changes nothing: the function's copied `head`, then `jmp [rip+0]; dq`
+/// to the rest of it.
+fn pass_through_code(entry: usize, head: &[u8]) -> Option<[u8; 32]> {
+    if head.len() < 5 || head.len() + 14 > 32 {
+        return None;
+    }
+    let mut code = [0xCCu8; 32];
+    let jmp = head.len();
+    code[..jmp].copy_from_slice(head);
+    code[jmp..jmp + 6].copy_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+    code[jmp + 6..jmp + 14].copy_from_slice(&((entry + jmp) as u64).to_le_bytes());
+    Some(code)
+}
+
+/// Turns the function at `at` (RVA) into a jump to a copy of its first instructions and back: it does
+/// what it did, but its first bytes are no longer the stock ones. For a host that looks there to see
+/// whether a mod has the controls. `head`: its first whole instructions, 5 bytes or more, none of
+/// them position-dependent; checked first.
+///
+/// # Safety
+/// `base` is the mapped supported image and the function isn't running.
+pub unsafe fn mark(base: usize, at: u32, head: &[u8]) -> Result<(), &'static str> {
+    let entry = base + at as usize;
+    let Some(code) = pass_through_code(entry, head) else { return Err("the copied code doesn't fit") };
+    if core::slice::from_raw_parts(entry as *const u8, head.len()) != head {
+        return Err("the function isn't the stock one");
+    }
+    let (alloc, protect) = (win::VIRTUAL_ALLOC.get(), win::VIRTUAL_PROTECT.get());
+    if alloc == 0 || protect == 0 {
+        return Err("no VirtualAlloc / VirtualProtect");
+    }
+    let valloc: extern "system" fn(usize, usize, u32, u32) -> usize = core::mem::transmute(alloc);
+    // Read-write, then execute-read. Never freed: the game may be inside it.
+    let p = valloc(0, 4096, 0x3000, 0x04);
+    if p == 0 {
+        return Err("VirtualAlloc failed");
+    }
+    core::ptr::copy_nonoverlapping(code.as_ptr(), p as *mut u8, code.len());
+    let vprotect: extern "system" fn(usize, usize, u32, *mut u32) -> i32 = core::mem::transmute(protect);
+    let mut old = 0u32;
+    if vprotect(p, 4096, 0x20, &mut old) == 0 {
+        return Err("VirtualProtect refused the page");
+    }
+    let (fic, gcp) = (win::FLUSH_INSTRUCTION_CACHE.get(), win::GET_CURRENT_PROCESS.get());
+    if fic != 0 && gcp != 0 {
+        let process: extern "system" fn() -> usize = core::mem::transmute(gcp);
+        let flush: extern "system" fn(usize, usize, usize) -> i32 = core::mem::transmute(fic);
+        flush(process(), p, code.len());
+    }
+    match reach(base, entry, p) {
+        Some(to) if crate::hooks::write_branch(entry, to, 0xE9) => Ok(()),
+        _ => Err("the function couldn't be changed"),
+    }
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::pass_through_code;
+
+    #[test]
+    fn the_copied_code_goes_on_in_the_function() {
+        let head = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x48];
+        let code = pass_through_code(0x1_4223_2FF0, &head).unwrap();
+        assert_eq!(code[..6], head);
+        assert_eq!(code[6..12], [0xFF, 0x25, 0, 0, 0, 0]);
+        assert_eq!(code[12..20], 0x1_4223_2FF6u64.to_le_bytes());
+        assert!(pass_through_code(0, &head[..4]).is_none(), "no room for the jump");
+        assert!(pass_through_code(0, &[0x90; 19]).is_none());
+    }
+}
