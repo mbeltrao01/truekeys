@@ -184,8 +184,10 @@ game yet; "was confirmed" is about 0.10.6.
 Left out: 0.10's own app, and its Wayland keyboard and cursor for PengVIn, which clash with newer
 fixes upstream.
 
-vodka-continued: use **Settings > Graphics > Renderer > Legacy**. The Native renderer brings its own copy
-of the library truekeys stands in for, so truekeys isn't expected to load there.
+vodka-continued: with the **Legacy** renderer the installed `truekeys.dll` is loaded as usual. The
+**Native** renderer runs its own copy of the exe, which doesn't import the DLL truekeys stands in for. There,
+put `truekeys.asi` (the build's `truekeys-asi` artifact) in the `mods` folder beside
+`vodka-continued-launcher.exe` as well, and `Enabled = 0` in `bindings.ini`. Not tried in the game yet.
 
 ## Supported build
 
