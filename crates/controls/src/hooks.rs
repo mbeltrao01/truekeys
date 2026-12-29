@@ -667,6 +667,9 @@ static HOST_PAD_SEEN: AtomicU32 = AtomicU32::new(0);
 /// How far a trigger or stick must be for that: past a worn stick's drift and a resting trigger.
 const HOST_PAD_FAR: f32 = 0.5;
 
+/// How often the game took a controller's state from the host (its last button, once per read).
+pub static PAD_READS: AtomicU32 = AtomicU32::new(0);
+
 fn host_pad_seen() {
     HOST_PAD_SEEN.store(1, Ordering::Relaxed);
 }
@@ -705,6 +708,9 @@ fn f(a: &AtomicU32) -> f32 {
 }
 
 unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
+    if index == 15 {
+        PAD_READS.fetch_add(1, Ordering::Relaxed);
+    }
     let base = BASE.load(Ordering::Relaxed);
     let held = index < 32 && HELD.load(Ordering::Relaxed) & (1 << index) != 0;
     let suppressed = index < 32

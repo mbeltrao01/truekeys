@@ -61,9 +61,87 @@ impl OsKeys {
     }
 }
 
+/// The keys down in the game's `table` that someone really holds: Windows has them down too. A host
+/// that serves the keyboard itself can leave a key down there that no one pressed, and such a key
+/// must not count as the keyboard being in use (`host_pad = auto`): the controller would never get
+/// the game. Shift / Ctrl / Alt without a side count, the plug-in's spare keys don't.
+pub fn pressed(table: &[u8; 256], down: impl Fn(u16) -> bool) -> bool {
+    (8..0xFF).any(|c: u16| table[usize::from(c)] & DOWN != 0 && !crate::config::is_spare(c) && down(c))
+}
+
+/// The first key down in `table` that Windows doesn't have down, for the log.
+pub fn phantom(table: &[u8; 256], down: impl Fn(u16) -> bool) -> Option<u16> {
+    (0..=0xFF).find(|&c: &u16| table[usize::from(c)] & DOWN != 0 && !crate::config::is_spare(c) && !down(c))
+}
+
+/// Whether a controller reaches the plug-in, for the log: a line when that changes, and one when
+/// the keyboard or mouse keeps a controller that gives input from taking the game.
+#[derive(Default)]
+pub struct PadNews {
+    reads: u32,
+    told: Option<bool>,
+    kept_since: Option<u64>,
+    kept_told: bool,
+}
+
+pub enum News {
+    /// The game reads (or no longer reads) a controller from the host.
+    Read(bool),
+    /// Controller input for two seconds, and the keyboard and mouse still have the game.
+    Kept,
+}
+
+impl PadNews {
+    /// `reads`: how often the game took a controller's state from the host so far. Looked at every
+    /// few seconds (`check`); `seen` controller input this frame, `pad` it has the game.
+    pub fn step(&mut self, now: u64, check: bool, reads: u32, seen: bool, pad: bool) -> Option<News> {
+        if pad {
+            (self.kept_since, self.kept_told) = (None, false);
+        } else if seen && !self.kept_told && now.saturating_sub(*self.kept_since.get_or_insert(now)) >= 2000 {
+            self.kept_told = true;
+            return Some(News::Kept);
+        }
+        if check {
+            let on = core::mem::replace(&mut self.reads, reads) != reads;
+            if self.told.replace(on) != Some(on) {
+                return Some(News::Read(on));
+            }
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_key_someone_holds_is_the_keyboard_in_use() {
+        let mut table = [0u8; 256];
+        table[0] = DOWN;
+        table[0x7C] = DOWN;
+        table[0xFF] = DOWN;
+        table[usize::from(W)] = DOWN;
+        assert!(!pressed(&table, |_| false), "left down by the host");
+        assert_eq!(phantom(&table, |c| c == W), Some(0));
+        assert!(pressed(&table, |c| c == W));
+        table[usize::from(W)] = 0;
+        assert!(!pressed(&table, |_| true), "no key, a spare key and the filler");
+        assert_eq!(phantom(&[0; 256], |_| false), None);
+    }
+
+    #[test]
+    fn the_log_tells_a_controller_that_is_read_from_one_that_is_kept_out() {
+        let mut n = PadNews::default();
+        assert!(matches!(n.step(0, true, 0, false, false), Some(News::Read(false))));
+        assert!(n.step(5000, true, 0, false, false).is_none(), "no change, no line");
+        assert!(matches!(n.step(10_000, true, 9, false, false), Some(News::Read(true))));
+        assert!(n.step(10_016, false, 10, true, false).is_none());
+        assert!(matches!(n.step(12_016, false, 11, true, false), Some(News::Kept)));
+        assert!(n.step(20_000, false, 12, true, false).is_none(), "once");
+        assert!(n.step(20_016, false, 13, true, true).is_none());
+        assert!(n.step(20_032, false, 13, true, false).is_none(), "from the start again");
+    }
 
     const W: u16 = 0x57;
     const SHIFT: u16 = 0xA0;
