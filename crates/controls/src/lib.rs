@@ -78,6 +78,8 @@ mod door;
 mod native_host;
 #[cfg(any(feature = "os-keys", test))]
 mod os_keys;
+#[cfg(any(feature = "os-keys", test))]
+mod pad_entry;
 mod phone_call;
 mod phone_camera;
 #[cfg(not(test))]

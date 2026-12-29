@@ -707,6 +707,53 @@ fn f(a: &AtomicU32) -> f32 {
     f32::from_bits(a.load(Ordering::Relaxed))
 }
 
+/// The game's functions that take a controller's state (pad_entry.rs).
+#[derive(Clone, Copy)]
+enum Writer {
+    Button,
+    Trigger,
+    LeftStick,
+    RightStick,
+}
+
+/// Where the stock code of each is reached once its entry leads here (0 = the entry is as it was).
+static STOCK_WRITERS: [AtomicUsize; 4] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+
+fn stock_writer(w: Writer, entry: usize) -> usize {
+    match STOCK_WRITERS[w as usize].load(Ordering::Acquire) {
+        0 => entry,
+        at => at,
+    }
+}
+
+/// Both triggers, told apart by their number (0 left, 1 right).
+#[cfg(feature = "os-keys")]
+unsafe extern "system" fn write_trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32) {
+    trigger(device, axis, raw, dz, limit, f(if axis == 0 { &LT } else { &RT }));
+}
+
+/// The controller hooks at the functions themselves, for a host with a controller read of its own.
+#[cfg(feature = "os-keys")]
+unsafe fn install_pad_entries(base: usize, size: usize) -> Result<(), &'static str> {
+    let r = crate::pad_entry::install(
+        base,
+        size,
+        [WRITE_BUTTON, WRITE_TRIGGER, WRITE_LEFT_STICK, WRITE_RIGHT_STICK],
+        [write_button as *const () as usize, write_trigger as *const () as usize, write_left_stick as *const () as usize, write_right_stick as *const () as usize],
+        |stock| {
+            for (at, to) in STOCK_WRITERS.iter().zip(stock) {
+                at.store(to, Ordering::Release);
+            }
+        },
+    );
+    if r.is_err() {
+        for at in &STOCK_WRITERS {
+            at.store(0, Ordering::Release);
+        }
+    }
+    r
+}
+
 unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
     if index == 15 {
         PAD_READS.fetch_add(1, Ordering::Relaxed);
@@ -720,13 +767,13 @@ unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
         host_pad_seen();
     }
     let raw = if suppressed || host_pad_dropped() { 0 } else { raw };
-    let w: unsafe extern "system" fn(*mut u8, u32, u32) = core::mem::transmute(base + WRITE_BUTTON as usize);
+    let w: unsafe extern "system" fn(*mut u8, u32, u32) = core::mem::transmute(stock_writer(Writer::Button, base + WRITE_BUTTON as usize));
     w(device, index, if held { 1 } else { raw });
 }
 
 unsafe fn trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32, add: f32) {
     let base = BASE.load(Ordering::Relaxed);
-    let w: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) = core::mem::transmute(base + WRITE_TRIGGER as usize);
+    let w: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) = core::mem::transmute(stock_writer(Writer::Trigger, base + WRITE_TRIGGER as usize));
     if raw > HOST_PAD_FAR {
         host_pad_seen();
     }
@@ -755,7 +802,7 @@ unsafe extern "system" fn write_left_stick(device: *mut u8, x: f32, y: f32) {
     } else {
         (x, y)
     };
-    let w: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(base + WRITE_LEFT_STICK as usize);
+    let w: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(stock_writer(Writer::LeftStick, base + WRITE_LEFT_STICK as usize));
     w(device, x, y);
 }
 
@@ -893,7 +940,7 @@ unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
     } else {
         (x, y)
     };
-    let w: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(base + WRITE_RIGHT_STICK as usize);
+    let w: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(stock_writer(Writer::RightStick, base + WRITE_RIGHT_STICK as usize));
     w(device, x, y);
 }
 
@@ -1082,9 +1129,17 @@ pub fn install(base: usize, size: usize, notes: &mut alloc::vec::Vec<String>) ->
             Ok(()) => done.digital = true,
             Err(e) => notes.push(alloc::format!("pressed-bit hooks: {e}")),
         }
-        match status(redirect_with_tail_jumps(base, size, &pad_sites(), &[])) {
+        #[cfg(feature = "os-keys")]
+        match install_pad_entries(base, size) {
             Ok(()) => done.pad = true,
-            Err(e) => notes.push(alloc::format!("pad hooks (pad: targets, menu hold): {e}")),
+            Err(e) => notes.push(alloc::format!("controller hooks at the functions themselves: {e}; the calls to them instead")),
+        }
+        // Not both: the stock read's calls come through the functions' entries.
+        if !done.pad {
+            match status(redirect_with_tail_jumps(base, size, &pad_sites(), &[])) {
+                Ok(()) => done.pad = true,
+                Err(e) => notes.push(alloc::format!("pad hooks (pad: targets, menu hold): {e}")),
+            }
         }
         if let Err(e) = install_nitrous(base, size) {
             notes.push(alloc::format!("vehicle boost hooks: {e}"));
