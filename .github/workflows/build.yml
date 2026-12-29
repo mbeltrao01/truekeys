@@ -110,17 +110,34 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: installers
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: truekeys-asi
+          path: artifacts
+      - name: Notes for this version (docs/releases) and the SHA-256s
+        run: |
+          mkdir unpacked && unzip -q artifacts/truekeys-*-windows.zip -d unpacked
+          {
+            cat "docs/releases/${GITHUB_REF_NAME#v}.md"
+            printf '\n---\n\n### SHA-256\n\n```\n'
+            (cd artifacts && sha256sum truekeys-*-windows.zip truekeys truekeys.asi *.truekeys.ini)
+            (cd unpacked && sha256sum */truekeys.exe */truekeys.dll)
+            printf '```\n'
+          } | tee notes.md
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             artifacts/truekeys-*-windows.zip
             artifacts/truekeys
+            artifacts/truekeys.asi
+            artifacts/*.truekeys.ini
             artifacts/LICENSE.txt
             artifacts/THIRD-PARTY.txt
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          body_path: notes.md

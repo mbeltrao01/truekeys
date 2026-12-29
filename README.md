@@ -29,7 +29,7 @@ Chinese text uses a locally installed CJK font. No fonts are bundled with the Wi
 
 ## Install
 
-1. Download from [Releases](https://github.com/FiveNine/truekeys/releases):
+1. Download from [Releases](https://github.com/mbeltrao01/truekeys/releases):
    - **Windows:** `truekeys-<version>-windows.zip`. **Extract all of it** to a folder (right-click →
      *Extract All…*): `truekeys.exe` needs `truekeys.dll` next to it, and running it from inside the
      zip doesn't bring that along.
@@ -164,8 +164,12 @@ the game as it always has.
 
 ## What this fork adds
 
-The automated tests cover all of this. After the merge into 0.11.0 none of it has been tried in the
-game yet; "was confirmed" is about 0.10.6.
+The automated tests cover all of this. Not every part has been tried in the game again since the merge
+into 0.11.0; "was confirmed" is about 0.10.6.
+
+- vodka-continued's **Native** renderer: keyboard, mouse and controller (confirmed in the game with
+  0.11.0). See [below](#vodka-continued-native).
+- In Photo Studio the walking keys (`W` / `A` / `S` / `D`) go to the camera.
 
 - The mission drone and the fly turn with the mouse, with keys of their own (`[drone]`, `[fly]`).
 - `double:` (a double press) and `repeat(a-b):` targets, and eight more spare keys, F25 to F32.
@@ -184,10 +188,20 @@ game yet; "was confirmed" is about 0.10.6.
 Left out: 0.10's own app, and its Wayland keyboard and cursor for PengVIn, which clash with newer
 fixes upstream.
 
-vodka-continued: with the **Legacy** renderer the installed `truekeys.dll` is loaded as usual. The
-**Native** renderer runs its own copy of the exe, which doesn't import the DLL truekeys stands in for. There,
-put `truekeys.asi` (the build's `truekeys-asi` artifact) in the `mods` folder beside
-`vodka-continued-launcher.exe` as well, and `Enabled = 0` in `bindings.ini`. Not tried in the game yet.
+### vodka-continued, Native
+
+With the **Legacy** renderer the installed `truekeys.dll` is loaded as usual. The **Native** renderer runs
+its own copy of the exe, which doesn't import the DLL truekeys stands in for, so it needs one more file:
+
+1. Install truekeys in the game folder as usual, with **I use VODKA** ticked.
+2. Close the game and the launcher. Put `truekeys.asi` (from the
+   [release](https://github.com/mbeltrao01/truekeys/releases)) in the `mods` folder beside
+   `vodka-continued-launcher.exe`. Make the folder if it isn't there.
+3. Check that `bindings.ini` in the game folder says `Enabled = 0`.
+
+That renderer serves the game's input itself. The `.asi` reads the keys from Windows when the host
+gives the game none, and takes the controller where the host hands it over. Tried with
+vodka-continued 1.1.4-beta.3. To go back, delete `truekeys.asi` and set `Enabled = 1`.
 
 ## Supported build
 
