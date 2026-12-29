@@ -11,6 +11,8 @@ name = "truekeys_controls"
 
 [features]
 live = []
+# Read keyboard keys from Windows when the host gives the game none (os_keys.rs).
+os-keys = []
 
 [dependencies]
 truekeys-host = { path = "../host" }

@@ -76,6 +76,8 @@ mod interaction;
 mod prompt_widgets;
 mod door;
 mod native_host;
+#[cfg(any(feature = "os-keys", test))]
+mod os_keys;
 mod phone_call;
 mod phone_camera;
 #[cfg(not(test))]
@@ -526,6 +528,8 @@ mod game {
         grate: crate::grate::Grate,
         /// Keys the mod holds down in the game's input queue (key: targets, native mouse buttons).
         virt_down: Vec<u16>,
+        #[cfg(feature = "os-keys")]
+        os_keys: crate::os_keys::OsKeys,
         door: crate::door::Door,
         /// Held keys that don't open [talk] until they are let go: a mouse button it binds was already
         /// held for the game when they went down.
@@ -2128,6 +2132,16 @@ mod game {
                 }
             }
         }
+        // Keys the host doesn't give the game, as Windows has them (os_keys.rs).
+        #[cfg(feature = "os-keys")]
+        let os_keys = {
+            let was = k.os_keys.on;
+            let taken = k.os_keys.merge(now, focus.is_some(), &k.keys, &mut table.0, |c| host::os::async_key_down(i32::from(c)));
+            if k.os_keys.on != was {
+                k.log.line(if k.os_keys.on { "OSKEYS the host gives the game no keyboard keys: read from Windows" } else { "OSKEYS the host gives the game keys: left to it" });
+            }
+            taken
+        };
         // Clicks shorter than the time between two steps: down for this step all the same.
         let mut held: Vec<u16> = Vec::new();
         for &code in &k.keys {
@@ -3496,6 +3510,9 @@ mod game {
         if k.door.route(now, door_press, &held, &mut virt) {
             values.entry(crate::door::HOLD).or_insert(1.0);
         }
+        // The native bindings of those keys: the game only hears of them from here.
+        #[cfg(feature = "os-keys")]
+        virt.extend(os_keys);
         virt.sort_unstable();
         virt.dedup();
         if k.kb_dev < 32 {
@@ -4815,6 +4832,8 @@ mod game {
                 kb_dev: 0xFF,
                 grate: Default::default(),
                 virt_down: Vec::new(),
+                #[cfg(feature = "os-keys")]
+                os_keys: Default::default(),
                 overlay: crate::overlay::Switch::default(),
                 door: Default::default(),
                 talk_shut: Vec::new(),
