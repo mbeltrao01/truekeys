@@ -71,6 +71,10 @@ mod interaction;
 mod prompt_widgets;
 mod door;
 mod native_host;
+#[cfg(any(feature = "os-keys", test))]
+mod os_keys;
+#[cfg(any(feature = "os-keys", test))]
+mod pad_entry;
 mod phone_call;
 #[cfg(not(test))]
 mod phone_hud;
@@ -520,6 +524,12 @@ mod game {
         grate: crate::grate::Grate,
         /// Keys the mod holds down in the game's input queue (key: targets, native mouse buttons).
         virt_down: Vec<u16>,
+        #[cfg(feature = "os-keys")]
+        os_keys: crate::os_keys::OsKeys,
+        #[cfg(feature = "os-keys")]
+        pad_news: crate::os_keys::PadNews,
+        #[cfg(feature = "os-keys")]
+        pad_check: u64,
         door: crate::door::Door,
         /// Held keys that don't open [talk] until they are let go: a mouse button it binds was already
         /// held for the game when they went down.
@@ -2088,6 +2098,16 @@ mod game {
                 }
             }
         }
+        // Keys the host doesn't give the game, as Windows has them (os_keys.rs).
+        #[cfg(feature = "os-keys")]
+        let os_keys = {
+            let was = k.os_keys.on;
+            let taken = k.os_keys.merge(now, focus.is_some(), &k.keys, &mut table.0, |c| host::os::async_key_down(i32::from(c)));
+            if k.os_keys.on != was {
+                k.log.line(if k.os_keys.on { "OSKEYS the host gives the game no keyboard keys: read from Windows" } else { "OSKEYS the host gives the game keys: left to it" });
+            }
+            taken
+        };
         // Clicks shorter than the time between two steps: down for this step all the same.
         let mut held: Vec<u16> = Vec::new();
         for &code in &k.keys {
@@ -2145,7 +2165,13 @@ mod game {
         let spare = |c: usize| (0x7C..=0x87).contains(&c);
         let keys_down = wheel != 0
             || held.iter().any(|&c| !spare(usize::from(c)))
-            || table.0.iter().enumerate().any(|(c, &d)| d & KEY_DOWN != 0 && !spare(c));
+            || {
+                #[cfg(feature = "os-keys")]
+                let any = crate::os_keys::pressed(&table.0, |c| host::os::async_key_down(i32::from(c)));
+                #[cfg(not(feature = "os-keys"))]
+                let any = table.0.iter().enumerate().any(|(c, &d)| d & KEY_DOWN != 0 && !spare(c));
+                any
+            };
         let auto = k.cfg.host_pad == config::HostPad::Auto;
         // SAFETY: the game image is mapped at `base`; seven bytes of its code.
         let auto_ok = k.installed.pad
@@ -2162,6 +2188,21 @@ mod game {
             k.device.reset()
         };
         let pad_mode = k.device.pad;
+        #[cfg(feature = "os-keys")]
+        {
+            let check = now >= k.pad_check;
+            if check {
+                k.pad_check = now + 5000;
+            }
+            match k.pad_news.step(now, check, hooks::PAD_READS.load(Ordering::Relaxed), pad_seen, pad_mode) {
+                Some(crate::os_keys::News::Read(on)) => k.log.line(if on { "PADIN the game reads a controller from the host" } else { "PADIN the game reads no controller from the host" }),
+                Some(crate::os_keys::News::Kept) => k.log.line(&alloc::format!(
+                    "PADIN controller input, but the keyboard and mouse keep the game: focus {}, held {:?}, key left down by the host {:?}, mouse {} count(s), wheel {wheel}",
+                    focus.is_some(), held, crate::os_keys::phantom(&table.0, |c| host::os::async_key_down(i32::from(c))), moved.0,
+                )),
+                None => {}
+            }
+        }
         if switched {
             k.log.line(if pad_mode {
                 "DEVICE controller in use: the host's pad goes through, the native keys' actions are on their controller buttons"
@@ -3310,6 +3351,9 @@ mod game {
         if k.door.route(now, door_press, &held, &mut virt) {
             values.entry(crate::door::HOLD).or_insert(1.0);
         }
+        // The native bindings of those keys: the game only hears of them from here.
+        #[cfg(feature = "os-keys")]
+        virt.extend(os_keys);
         virt.sort_unstable();
         virt.dedup();
         if k.kb_dev < 32 {
@@ -4555,6 +4599,12 @@ mod game {
                 kb_dev: 0xFF,
                 grate: Default::default(),
                 virt_down: Vec::new(),
+                #[cfg(feature = "os-keys")]
+                os_keys: Default::default(),
+                #[cfg(feature = "os-keys")]
+                pad_news: Default::default(),
+                #[cfg(feature = "os-keys")]
+                pad_check: 0,
                 overlay: crate::overlay::Switch::default(),
                 door: Default::default(),
                 talk_shut: Vec::new(),
