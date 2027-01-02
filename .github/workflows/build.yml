@@ -29,6 +29,7 @@ jobs:
           cargo build --release -p truekeys-runtime --features standin --target-dir target/standin
           cargo build --release -p truekeys-runtime --features pengvin --target-dir target/pengvin
           cargo build --release -p truekeys-runtime --features asi --target-dir target/asi
+          cargo build --release -p truekeys-runtime --features cnf --target-dir target/cnf
       - name: Icon library
         run: python3 tools/build_icon_library.py
       - name: Installer (Linux)
@@ -68,6 +69,11 @@ jobs:
           path: |
             target/standin/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
             out/input_icons_truekeys.gfx
+      # The CNF host's bin\avrt.dll, published beside the installers.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cnf
+          path: target/cnf/x86_64-pc-windows-msvc/release/truekeys_runtime.dll
 
   installer-windows:
     needs: build
@@ -119,13 +125,19 @@ jobs:
         with:
           name: truekeys-asi
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: cnf
+          path: artifacts
+      - name: Name the CNF build avrt.dll
+        run: mv artifacts/truekeys_runtime.dll artifacts/avrt.dll
       - name: Notes for this version (docs/releases) and the SHA-256s
         run: |
           mkdir unpacked && unzip -q artifacts/truekeys-*-windows.zip -d unpacked
           {
             cat "docs/releases/${GITHUB_REF_NAME#v}.md"
             printf '\n---\n\n### SHA-256\n\n```\n'
-            (cd artifacts && sha256sum truekeys-*-windows.zip truekeys truekeys.asi *.truekeys.ini)
+            (cd artifacts && sha256sum truekeys-*-windows.zip truekeys truekeys.asi avrt.dll *.truekeys.ini)
             (cd unpacked && sha256sum */truekeys.exe */truekeys.dll)
             printf '```\n'
           } | tee notes.md
@@ -137,6 +149,7 @@ jobs:
             artifacts/truekeys
             artifacts/truekeys.asi
             artifacts/*.truekeys.ini
+            artifacts/avrt.dll
             artifacts/LICENSE.txt
             artifacts/THIRD-PARTY.txt
           fail_on_unmatched_files: true

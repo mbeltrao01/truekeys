@@ -54,6 +54,12 @@ mod fishing;
 #[cfg_attr(test, allow(dead_code))]
 mod pool;
 #[cfg_attr(test, allow(dead_code))]
+mod rekey;
+#[cfg_attr(test, allow(dead_code))]
+mod keymenu;
+#[cfg_attr(test, allow(dead_code))]
+mod rebind;
+#[cfg_attr(test, allow(dead_code))]
 mod scope;
 #[cfg_attr(test, allow(dead_code))]
 mod grate;
@@ -80,11 +86,19 @@ mod native_host;
 mod os_keys;
 #[cfg(any(feature = "os-keys", test))]
 mod pad_entry;
+#[cfg_attr(test, allow(dead_code))]
+mod phone_absolute;
 mod phone_call;
 mod phone_camera;
 #[cfg(not(test))]
 mod phone_hud;
 mod phone_navigation;
+#[cfg_attr(test, allow(dead_code))]
+mod phone_touch;
+#[cfg_attr(test, allow(dead_code))]
+mod phone_layout;
+#[cfg_attr(test, allow(dead_code))]
+mod phone_surface;
 mod viewfinder;
 #[cfg_attr(test, allow(dead_code))]
 mod phone_scroll;
@@ -119,6 +133,27 @@ fn a_click_before_focus_loss_cannot_take_the_game_back_from_the_controller() {
     os::note_press(5);
     assert!(device.sample(1040, true, os::take_presses() != 0, (0, false), true));
     assert!(!device.pad);
+}
+
+/// A busy key page gets another frame to read its notch. Leave the whole
+/// sample in place so focus loss can still discard it, along with any clicks.
+fn sample_wheel(wheel: &core::sync::atomic::AtomicU64, busy: bool, capturing: bool) -> u64 {
+    if busy && capturing { 0 } else { wheel.swap(0, core::sync::atomic::Ordering::Relaxed) }
+}
+
+#[test]
+fn a_busy_key_page_defers_its_wheel_only_during_capture() {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    let notch = ((-120i64 as u64) << 32) | u64::from(u32::MAX);
+    let wheel = AtomicU64::new(notch);
+    for _ in 0..3 {
+        assert_eq!(sample_wheel(&wheel, true, true), 0);
+    }
+    assert_eq!(sample_wheel(&wheel, false, true), notch);
+    assert_eq!(sample_wheel(&wheel, false, false), 0);
+    wheel.store(notch, Ordering::Relaxed);
+    assert_eq!(sample_wheel(&wheel, true, false), notch);
+    assert_eq!(sample_wheel(&wheel, false, true), 0);
 }
 
 /// Drop a previous page's wheel keys and release them for one frame.
@@ -193,6 +228,31 @@ mod numpad_tests {
     }
 }
 
+/// Hidden door and safe keypad mappings, in the same order as Config::keypad_keys.
+/// Match the binding before generic D-pad rules: in particular, left must never
+/// become the radio menu's key, even when the player has cleared walking left.
+fn keypad_direction(binding: u32) -> Option<usize> {
+    [0x201F6, 0x2010E, 0x2014A, 0x20269].iter().position(|&id| id == binding)
+}
+
+#[test]
+fn keypad_bindings_follow_the_resolved_layout() {
+    use config::{Config, key_code};
+    let ini = "[options]\nkeypad_up = Num8\nkeypad_up = AUTO\nkeypad_down = Num2\nkeypad_left = WheelUp\n\
+               [groups]\n@FORWARD = MOVE_UD*-1\n[common]\nD = MOVE_RIGHT_ONLY\n\
+               [foot]\nZ = @FORWARD\nS = MOVE_DOWN_ONLY\nQ = MOVE_LR*-1\n";
+    let (cfg, notes) = Config::parse(ini);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("keypad_left"));
+    let keys = cfg.keypad_keys();
+    for (id, key) in [(0x201F6, "Z"), (0x2010E, "Num2"), (0x2014A, "Q"), (0x20269, "D")] {
+        assert_eq!(keys[keypad_direction(id).unwrap()], key_code(key));
+    }
+    assert_eq!(keypad_direction(0x20103), None); // phone
+    let (cleared, _) = Config::parse("[common]\nA = MOVE_LEFT_ONLY\n[foot]\nA =\n");
+    assert_eq!(cleared.keypad_keys()[keypad_direction(0x2014A).unwrap()], None);
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -202,7 +262,7 @@ mod game {
     use alloc::string::String;
     use alloc::vec::Vec;
     use core::fmt::Write as _;
-    use core::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 
     /// A Settings left / right step: the native key held this long, then this long up before the next.
     const LR_HOLD_MS: u64 = 90;
@@ -223,6 +283,7 @@ mod game {
     const GAMEPLAY_PAD_OF_PED: usize = 0x0507_18B0;
     const KEY_DOWN: u8 = 0x80;
     const INI: &str = "truekeys.ini";
+    const INI_LIMIT: usize = 1 << 20;
     static DEFAULT_INI: &str = include_str!("../../../config/truekeys.ini");
 
     /// The run log, `truekeys-run<N>.log`. Written only with `log = on` in truekeys.ini: until the
@@ -395,9 +456,27 @@ mod game {
         at: usize,
         keys: Vec<[u32; 3]>,
         pads: Vec<[u32; 3]>,
+        /// The action whose [native] key a hidden mapping's list goes with.
+        tied: Option<&'static str>,
     }
 
     impl OwnList {
+        /// Puts the list on other keys, in place: `sources[0]` in the first entry, the last of them
+        /// in every entry from its place on. The entries keep their third field and their number,
+        /// so the mapping's own state still fits. Returns whether anything changed.
+        /// SAFETY: as [`OwnList::write`].
+        unsafe fn rekey(&mut self, sources: &[u16], pad: bool) -> bool {
+            let keys = crate::rekey::rekeyed(&self.keys, sources);
+            if keys == self.keys {
+                return false;
+            }
+            self.keys = keys;
+            if !pad {
+                self.write(false);
+            }
+            true
+        }
+
         /// Writes one form into the list. SAFETY: `at` is a list the mod allocated (never freed),
         /// with room for exactly `keys.len()` entries.
         unsafe fn write(&self, pad: bool) {
@@ -420,7 +499,7 @@ mod game {
             Some(l) => l.pads.clone(),
             None => read(entries),
         };
-        let l = OwnList { at: list, keys, pads };
+        let l = OwnList { at: list, keys, pads, tied: None };
         if pad {
             l.write(true);
         }
@@ -557,15 +636,12 @@ mod game {
         toggled: Vec<(u16, Vec<Target>)>,
         /// Keys whose `short:` / `hold:` targets are split by press length (tap_hold.rs).
         tap_hold: crate::tap_hold::TapHold,
-        /// The world map (worldmap.rs): open last tick, when the last pan step was, the left
-        /// button held on it, how far the mouse moved since (counts), whether that is a drag.
+        /// The world map (worldmap.rs): open last tick, panning and click/drag tracking.
         map_open: bool,
         pause_tab: bool,
         map_pan_run: Option<(i32, i32, u64)>,
         map_step_ms: u64,
-        map_button: bool,
-        map_moved: i32,
-        map_dragging: bool,
+        map_pointer: crate::worldmap::MapPointer,
         /// The trigger pressure meter (`*level` values, config::LEVEL, and `pressure_actions`): 1 to
         /// begin with; set with the pressure key + the mouse's up / down, kept where it is set.
         throttle: f32,
@@ -645,6 +721,9 @@ mod game {
         cfg_check_at: u64,
         keys: Vec<u16>,
         overlay: crate::overlay::Switch,
+        /// The key page (keymenu.rs), and whether accept went to the game in the last step.
+        key_page: crate::keymenu::Driver,
+        accept_down: bool,
         map_pan_keys: [Option<u16>; 4],
         /// The shop's previous-tab key and the ATM amount keys (Config::shop_prev_tab_key,
         /// Config::atm_amount_keys).
@@ -713,8 +792,6 @@ mod game {
         fly_look: bool,
         /// When each held key with a `repeat(..)` target went down.
         repeat_from: BTreeMap<u16, u64>,
-        /// The Windows cursor on the world map, as last seen.
-        map_cursor_at: Option<(f32, f32)>,
         plane_ms: u64,
         /// arcade.rs: which arcade shooting game is open, the mouse as its aim, the last
         /// tick, and until when a sighting of its actions keeps it open (the grace).
@@ -789,10 +866,11 @@ mod game {
         phone_camera_on: bool,
         phone_call_on: bool,
         /// Mouse buttons (left, right) still down from browsing the phone.
-        phone_buttons: [bool; 2],
+        phone_buttons: crate::phone_touch::OwnedButtons,
+        phone_finger: crate::phone_touch::Finger,
+        phone_glass: crate::phone_absolute::Glass,
+        phone_menu_click: crate::phone_touch::MenuClick,
         phone_scan_at: u64,
-        phone_click_down: bool,
-        phone_accept_until: u64,
         phone_navigation: crate::phone_navigation::PhoneNavigation,
         /// When the weapon wheel's key was last held; a blocked wheel step was logged.
         wheel_key_ms: u64,
@@ -807,6 +885,7 @@ mod game {
     /// Actions the mouse drives.
     #[derive(Default, Clone, Copy)]
     struct Ids {
+        aim: Option<usize>,
         wheel: Option<usize>,
         look_lr: Option<usize>,
         look_ud: Option<usize>,
@@ -862,6 +941,9 @@ mod game {
 
     // Keep raw scroll units and legacy wheel-key steps in the same sample.
     static WHEEL: AtomicU64 = AtomicU64::new(0);
+    // Real focus can come and go between steps while the key page already has the camera asleep.
+    static PAGE_FOCUS_LOST: AtomicBool = AtomicBool::new(false);
+    static PAGE_TAP: crate::keymenu::Tap = crate::keymenu::Tap::new();
     /// How long the game's reads are kept before they tell whether the safe drill is on.
     const DRILL_WATCH_MS: u64 = 120;
     /// The same for the pool table's modes (pool.rs).
@@ -875,6 +957,8 @@ mod game {
     static PLAY_ALT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
     static HOOKED_HWND: AtomicIsize = AtomicIsize::new(0);
     static OLD_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+    use crate::worldmap::MapButtons;
+    static MAP_BUTTONS: host::lock::Lock<MapButtons> = host::lock::Lock::new(MapButtons::Off);
 
     unsafe extern "system" fn wheel_wndproc(hwnd: host::os::Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
         // The cursor: kept in the window, out while a menu is up, back when it closes (confine.rs);
@@ -890,17 +974,33 @@ mod game {
         }
         if msg == host::os::WM_KILLFOCUS || (msg == host::os::WM_ACTIVATE && wparam & 0xFFFF == 0) {
             camera::set_focused(false);
+            PAGE_FOCUS_LOST.store(true, Ordering::Release);
+            PAGE_TAP.listen(false);
             crate::discard_window_input(&WHEEL);
+            *MAP_BUTTONS.lock() = MapButtons::Off;
         } else if msg == host::os::WM_SETFOCUS || msg == host::os::WM_ACTIVATE {
             camera::set_focused(true);
         }
         // The raw-input thread sleeps during overlay mode. Only the original foreground
         // game window may latch an exit tap, never an unrelated window of this process.
         let overlay = crate::overlay::on();
-        if overlay && matches!(msg, 0x0100 | 0x0104 | 0x0201..=0x020D)
-            && HOOKED_HWND.load(Ordering::Acquire) == hwnd as isize && host::os::in_front(hwnd)
-        {
+        let in_front = || HOOKED_HWND.load(Ordering::Acquire) == hwnd as isize && host::os::in_front(hwnd);
+        if overlay && matches!(msg, 0x0100 | 0x0104 | 0x0201..=0x020D) && in_front() {
+            if !crate::overlay::external() {
+                PAGE_TAP.message(msg, wparam, lparam);
+            }
             crate::confine::overlay_message(msg, wparam, lparam);
+        }
+        // A short drag can finish before the first map sample with Mouse1 down.
+        // The window messages only corroborate motion. They never press a key.
+        if matches!(msg, 0x0201..=0x0203) && !overlay && camera::window_focused()
+            && HOOKED_HWND.load(Ordering::Acquire) == hwnd as isize
+        {
+            let watch = !matches!(*MAP_BUTTONS.lock(), MapButtons::Off);
+            if watch && host::os::in_front(hwnd) {
+                let size = host::os::message_client_size(hwnd);
+                MAP_BUTTONS.lock().edge(msg == 0x0202, lparam, size);
+            }
         }
         if msg == camera::WM_INPUT && !overlay && camera::window_focused() {
             camera::on_main_window_raw_input(lparam);
@@ -910,7 +1010,10 @@ mod game {
         if msg == WM_SYSCOMMAND && wparam & 0xFFF0 == SC_KEYMENU && PLAY_ALT.load(Ordering::Relaxed) {
             return 0;
         }
-        if msg == host::os::WM_MOUSEWHEEL && !overlay && camera::window_focused() {
+        // The key page hears the wheel while it waits for a key (the step keeps it from the game).
+        if msg == host::os::WM_MOUSEWHEEL && crate::overlay::accepts_wheel(
+            crate::overlay::external(), crate::keymenu::capturing(), camera::window_focused(), in_front,
+        ) {
             add_wheel(i32::from(((wparam >> 16) as u16) as i16));
         }
         let r = host::os::call_window_proc(OLD_WNDPROC.load(Ordering::Acquire), hwnd, msg, wparam, lparam);
@@ -946,6 +1049,7 @@ mod game {
         }
         pointer::poll();
         if pointer::take_focus_loss() {
+            PAGE_FOCUS_LOST.store(true, Ordering::Release);
             camera::set_focused(false);
         }
         let (dx, dy) = pointer::take_motion();
@@ -1027,6 +1131,9 @@ mod game {
         WidePath::join(&[&sys::exe_dir()], INI)
     }
 
+    /// The player's file as it was before "Restore all" on the key page.
+    const BEFORE_RESTORE: &str = "truekeys.ini.before-restore";
+
     use crate::runfiles::{STATUS_EVERY_MS, STATUS_FILE};
 
     impl Controls {
@@ -1046,8 +1153,8 @@ mod game {
         /// Reads the bindings file if it changed (or `force`).
         fn load_config(&mut self, force: bool) {
             let path = ini_path();
-            if sys::file_attributes(&path).is_none() {
-                let ok = sys::write_file_atomic(&path, DEFAULT_INI.as_bytes());
+            if self.cfg_stamp.is_none() && sys::file_attributes(&path).is_none() {
+                let ok = sys::write_file_checked(&path, None, DEFAULT_INI.as_bytes());
                 let l = alloc::format!("CONFIG {INI} not found: wrote the default ({})", if ok { "ok" } else { "FAILED" });
                 self.log.line(&l);
             }
@@ -1055,8 +1162,8 @@ mod game {
             if !force && stamp == self.cfg_stamp {
                 return;
             }
-            let text = match sys::read_file(&path, 1 << 20) {
-                Some(b) => String::from_utf8_lossy(&b).into_owned(),
+            let text = match sys::read_file(&path, INI_LIMIT) {
+                Some(b) => crate::keymenu::file_text(b),
                 None => {
                     self.log.line("CONFIG could not read the file; keeping the bindings in use");
                     return;
@@ -1070,6 +1177,7 @@ mod game {
                 let l = alloc::format!("CONFIG {INI} {n}");
                 self.log.line(&l);
             }
+            cfg.prepare_studio_pan();
             let missing = cfg.resolve(|n| self.action_id(n));
             if !missing.is_empty() {
                 let l = alloc::format!("CONFIG not in the game's action table (ignored): {}", missing.join(" "));
@@ -1113,9 +1221,108 @@ mod game {
             self.atm_amount_keys = cfg.atm_amount_keys();
             PLAY_ALT.store(cfg.uses_alt(), Ordering::Relaxed);
             crate::confine::CONFINE.store(cfg.mouse.confine_cursor, Ordering::Relaxed);
+            crate::phone_surface::appearance(cfg.mouse.phone_dot);
             self.boost = crate::vehicle_boost::Route::new(&cfg);
             self.car_throttle = crate::car_throttle::CarThrottle::new(&cfg);
+            if self.status_loads > 1 && crate::rekey::prompts_change(&self.cfg, &cfg) {
+                runtime::note_keys_changed();
+            }
             self.cfg = cfg;
+            self.key_page.loaded(&text, &self.cfg.mouse, crate::rebind::letters(host::os::letter_keys()));
+            self.key_page_show();
+        }
+
+        /// The keys and settings in use, on the key page.
+        fn key_page_show(&self) {
+            crate::keymenu::shown(&self.key_page.labels(&|c| crate::keymenu::page_label(&self.cfg, c, host::os::key_sign)));
+        }
+
+        /// One frame of the key page (keymenu.rs): the key it waits for, and what goes into the file.
+        /// Return the same wheel sample for the game when the page is not listening.
+        fn key_page_step(&mut self, now: u64, down: &dyn Fn(Option<u16>) -> Option<u16>) -> u64 {
+            let letters = || crate::rebind::letters(host::os::letter_keys());
+            let name = |c: u16| crate::keymenu::page_label(&self.cfg, c, host::os::key_sign);
+            let ui = crate::keymenu::UI.try_lock();
+            let wheel = crate::sample_wheel(&WHEEL, ui.is_none(), crate::keymenu::capturing());
+            let Some(mut ui) = ui else { return wheel };
+            if PAGE_FOCUS_LOST.load(Ordering::Acquire) && PAGE_FOCUS_LOST.swap(false, Ordering::AcqRel) {
+                ui.lost_focus();
+            }
+            let accept = self.accept_down;
+            let tap = self.key_page.listens_for_taps(&ui, now).then(|| PAGE_TAP.first()).flatten();
+            // A tap can start a choice. Only the live sample can keep it down.
+            let sample = |key: Option<u16>| if key.is_none() { tap.or_else(|| down(key)) } else { down(key) };
+            let change = self.key_page.step(&mut ui, now, accept, &sample, wheel as i32, &letters, &name);
+            PAGE_TAP.listen(self.key_page.listens_for_taps(&ui, now));
+            let notes = core::mem::take(&mut ui.notes);
+            drop(ui);
+            for l in notes {
+                self.log.line(&l);
+            }
+            if crate::menu::ALERT_SEEN.swap(u32::MAX, Ordering::Relaxed) == 0 {
+                self.log.line("KEYMENU a click found no button of the alert");
+            }
+            crate::keymenu::set_capturing(self.key_page.capturing(now));
+            if let Some(change) = change.filter(|c| self.can_go_live(c)) {
+                let ok = self.write_ini(&change);
+                self.log.line(&alloc::format!("KEYMENU {}: {}", change.what, if ok { "written" } else { "the file could not be written" }));
+                self.key_page.written(&mut crate::keymenu::UI.lock(), &change, ok);
+                if ok {
+                    self.load_config(true);
+                }
+            }
+            if self.key_page.take_new() {
+                self.key_page_show();
+            }
+            wheel
+        }
+
+        /// Whether the game can take the key page's change while it runs. If not, the page says so
+        /// and the whole change is dropped before anything is written.
+        fn can_go_live(&mut self, change: &crate::keymenu::Change) -> bool {
+            let after = Config::parse_for_host(&change.text, host::native::on()).0;
+            let base = host::hooks::game_base();
+            let ok = crate::rekey::live(&self.cfg, &after, listeners_known(base));
+            if !ok {
+                self.log.line(&alloc::format!("KEYMENU {}: not while the game runs (other [native] actions, or no listener registry); nothing written", change.what));
+                self.key_page.refused(&mut crate::keymenu::UI.lock());
+            } else if self.cfg.keybind != after.keybind && full_rebind_pending(base) {
+                self.log.line(&alloc::format!("KEYMENU {}: full rebind pending; nothing written", change.what));
+                self.key_page.rebuilding(&mut crate::keymenu::UI.lock());
+                return false;
+            }
+            ok
+        }
+
+        /// Writes the key page's change, unless the file changed since it was read.
+        fn write_ini(&mut self, change: &crate::keymenu::Change) -> bool {
+            let path = ini_path();
+            let Some(old) = sys::read_file(&path, INI_LIMIT) else { return false };
+            if self.cfg_stamp.is_none() || sys::file_stamp(&path) != self.cfg_stamp || !self.key_page.matches_file(&old) {
+                self.load_config(true);
+                return false;
+            }
+            let data = change.text.as_bytes();
+            if data.len() > INI_LIMIT || data.is_empty() || data.contains(&0) {
+                return false;
+            }
+            if data == old {
+                return true;
+            }
+            if change.keep_old {
+                // Never overwrite the first restore point or the installer's numbered backups.
+                let mut backup = WidePath::join(&[&sys::exe_dir()], BEFORE_RESTORE);
+                for n in 1..=999 {
+                    if sys::file_attributes(&backup).is_none() {
+                        break;
+                    }
+                    backup = path.with_suffix(&alloc::format!(".before-{n}"));
+                }
+                if !sys::write_file_checked(&backup, None, &old) {
+                    return false;
+                }
+            }
+            sys::write_file_checked(&path, Some(&old), data)
         }
 
         fn name(&self, id: usize) -> String {
@@ -1274,12 +1481,6 @@ mod game {
         (0x2005A, "SNIPER_ZOOM_OUT_SECONDARY"),
     ];
 
-    /// The door / safe keypad's buttons: hidden mappings on one D-pad direction each, made when a
-    /// keypad opens (binding ids as above). They go to W / S / A / D instead of the arrows: the
-    /// player can't walk while a keypad is open, and Space presses the digit. Its left (0x2014A)
-    /// would otherwise go with the other D-pad-left-only mappings to the radio menu's key (F15).
-    const KEYPAD_BY_BINDING: [u32; 4] = [0x201F6, 0x2010E, 0x2014A, 0x20269];
-
     /// Slow jobs, a few times a second: bindings file, field of view, log.
     /// The slow work (settings reload, caught mappings, scans, reports), a few times a second.
     /// `fov`: the gameplay camera's field of view (0 = unknown).
@@ -1343,8 +1544,9 @@ mod game {
                         // A hidden mapping known by its binding goes to the native key of the
                         // action it belongs with (when that action has one), before the
                         // by-source rules below.
-                        let by_binding = HIDDEN_BY_BINDING.iter().find(|&&(b, _)| b == binding).and_then(|&(_, a)| key_of(a));
-                        let keypad = KEYPAD_BY_BINDING.iter().position(|&id| id == binding);
+                        let tied_to = HIDDEN_BY_BINDING.iter().find(|&&(b, _)| b == binding).map(|&(_, a)| a);
+                        let by_binding = tied_to.and_then(key_of);
+                        let keypad = super::keypad_direction(binding);
                         let (tag, key) = if by_binding.is_some() {
                             ("DPADMAP", by_binding)
                         } else if let Some(direction) = keypad {
@@ -1364,6 +1566,12 @@ mod game {
                         } else {
                             ("LOOKUP", None)
                         };
+                        let tied = match tag {
+                            "DPADMAP" if by_binding.is_some() => tied_to,
+                            "WHEELMAP" => Some("OPEN_WHEEL_MENU"),
+                            "FOCUSMAP" => Some("SPECIAL_ABILITY"),
+                            _ => None,
+                        };
                         let mut what = String::from("left alone");
                         if let (Some(key), true) = (key, count <= 4 && srcs.len() == count) {
                             let alloc_fn: unsafe extern "system" fn(usize, usize) -> usize = core::mem::transmute(base + 0x04D9_C140);
@@ -1377,6 +1585,9 @@ mod game {
                                     ((list + 0x10 + 12 * i) as *mut [u32; 3]).write_unaligned([u32::from(key), 0xF000, third]);
                                 }
                                 adopt(&mut k.own_lists, k.lists_pad, list, cur, entries, count);
+                                if let Some(l) = k.own_lists.last_mut() {
+                                    l.tied = tied;
+                                }
                                 ((m + 0x10) as *mut usize).write_unaligned(list);
                                 match k.lbmaps.iter().position(|&(mm, _, _)| mm == m) {
                                     Some(i) => k.lbmaps[i] = (m, list, k.lbmaps[i].2),
@@ -1525,7 +1736,6 @@ mod game {
             const GET_DEVICE_ID: usize = 0x0545_79F0;
             const ATTACH_DEVICE: usize = 0x041C_9310;
             const MARK_ROUTING_DIRTY: usize = 0x01BA_5250;
-            const MAPPER: usize = 0x0AB7_7B90;
             const ALLOC: usize = 0x04D9_C140;
             let mut want: BTreeMap<usize, u16> = BTreeMap::new();
             let mut want_combo: BTreeMap<usize, u16> = BTreeMap::new();
@@ -1571,8 +1781,7 @@ mod game {
                 want.insert(cut, crate::grate::SOURCE);
             }
             // Not while the game has a full rebind pending (it would replace the mappings).
-            // SAFETY: a flag byte in the mapped image.
-            let rebind_pending = unsafe { ((base_now + MAPPER + 0x2788) as *const u8).read_volatile() } != 0;
+            let rebind_pending = full_rebind_pending(base_now);
             let atm_screen = crate::menu::atm_screen(base_now);
             let mut remap_atm = |(id, original, replacement)| {
                 if want.get(&id) != Some(&original) || want_combo.contains_key(&id) {
@@ -1656,11 +1865,66 @@ mod game {
                         k.log.line(&l);
                     }
                 }
-                // Undo actions no longer wanted, or whose key changed.
+                // An action on another key now (the file was saved in mid-game): the mod's own lists
+                // change in place, as for the device in use, and the game files its input listeners
+                // again. The ATM's own swap below stays as it is.
+                let atm = atm_amount_targets(k.atm_amount_keys).map(|t| t.0);
+                let mut rekeyed: Vec<String> = Vec::new();
+                if !rebind_pending {
+                    for (&id, bound) in &mut k.keybound {
+                        let Some(&key) = want.get(&id) else { continue };
+                        let second = want_combo.get(&id).copied();
+                        if atm.contains(&id) || bound.1.is_empty() || (key == bound.0 && second.as_ref() == k.keycombo.get(&id)) {
+                            continue;
+                        }
+                        let sources = [key, second.unwrap_or(key)];
+                        for l in k.own_lists.iter_mut().filter(|l| bound.1.iter().any(|&(mine, _)| mine == l.at)) {
+                            l.rekey(&sources, k.lists_pad);
+                        }
+                        rekeyed.push(alloc::format!("{} {} -> {}", table_name(id), config::key_name(bound.0), config::key_name(key)));
+                        bound.0 = key;
+                        match second {
+                            Some(c) => k.keycombo.insert(id, c),
+                            None => k.keycombo.remove(&id),
+                        };
+                    }
+                    for (id, bound) in &mut k.axisbound {
+                        let Some(halves) = want_axis.get(id) else { continue };
+                        // The same halves in the same order: each entry only gets its other key.
+                        if bound.0 == *halves || bound.1.is_empty() || !bound.0.iter().map(|h| h.1).eq(halves.iter().map(|h| h.1)) {
+                            continue;
+                        }
+                        let sources: Vec<u16> = halves.iter().map(|h| h.0).collect();
+                        for l in k.own_lists.iter_mut().filter(|l| bound.1.iter().any(|&(mine, _)| mine == l.at)) {
+                            l.rekey(&sources, k.lists_pad);
+                        }
+                        rekeyed.push(alloc::format!("{} (axis)", table_name(*id)));
+                        bound.0 = halves.clone();
+                    }
+                    // The hidden mappings that go with an action follow its key.
+                    for l in &mut k.own_lists {
+                        let Some(name) = l.tied else { continue };
+                        let Some(&(_, key)) = k.cfg.keybind.iter().find(|(a, _)| a == name) else { continue };
+                        if l.rekey(&[key], k.lists_pad) {
+                            rekeyed.push(alloc::format!("{name}'s hidden mapping"));
+                        }
+                    }
+                }
+                if !rekeyed.is_empty() {
+                    changed = true;
+                    ((base_now + LISTENERS_STALE) as *mut u8).write(1);
+                    k.relisten = RELISTEN_FRAMES;
+                    let l = alloc::format!("KEYBIND changed in place: {}", rekeyed.join(", "));
+                    k.log.line(&l);
+                }
+                // Undo actions no longer wanted, or whose key changed. While the game has a rebind
+                // pending, an action that only changed keys waits: it is rekeyed in place after it.
+                let waits = |id: &usize, wanted: bool| rebind_pending && wanted && !atm.contains(id);
                 let stale: Vec<usize> = k
                     .keybound
                     .iter()
                     .filter(|(id, b)| want.get(id) != Some(&b.0) || want_combo.get(id) != k.keycombo.get(id))
+                    .filter(|(id, _)| !waits(id, want.contains_key(id)))
                     .map(|(id, _)| *id)
                     .collect();
                 for id in stale {
@@ -1728,7 +1992,12 @@ mod game {
                 // Axis halves: one list per mapping with an entry per half, the entry's flag byte
                 // (low byte of the third field) 1 = negative half, 0 = positive half, as the game's
                 // own stick entries (GAME_MENU_STICK_UP: 0x3011 / 1; _DOWN: 0x3011 / 0).
-                let stale_axis: Vec<usize> = k.axisbound.iter().filter(|(id, b)| want_axis.get(id) != Some(&b.0)).map(|(id, _)| *id).collect();
+                let stale_axis: Vec<usize> = k
+                    .axisbound
+                    .iter()
+                    .filter(|(id, b)| want_axis.get(id) != Some(&b.0) && !waits(id, want_axis.contains_key(id)))
+                    .map(|(id, _)| *id)
+                    .collect();
                 for id in stale_axis {
                     let (_, lists) = k.axisbound.remove(&id).unwrap();
                     changed |= restore_lists(base_now, id, &lists);
@@ -2037,8 +2306,18 @@ mod game {
     const LISTENERS_STALE: usize = 0x0AB7_B151;
     /// The registry's read of that byte (cmp byte [rip+..], 1): `host_pad = auto` needs it there.
     const LISTENERS_STALE_READ: (usize, [u8; 7]) = (0x0097_C37C, [0x80, 0x3D, 0xCE, 0xED, 0x1F, 0x0A, 0x01]);
+    /// Whether the registry reads that byte where the supported build does.
+    fn listeners_known(base: usize) -> bool {
+        // SAFETY: the game image is mapped at `base`; seven bytes of its code.
+        base != 0 && unsafe { core::slice::from_raw_parts((base + LISTENERS_STALE_READ.0) as *const u8, 7) } == LISTENERS_STALE_READ.1
+    }
+    const MAPPER: usize = 0x0AB7_7B90;
+    fn full_rebind_pending(base: usize) -> bool {
+        // SAFETY: the same flag byte in the mapped game image guards both saving and applying keys.
+        base == 0 || unsafe { ((base + MAPPER + 0x2788) as *const u8).read_volatile() } != 0
+    }
     /// The mapper's routing-dirty byte (MARK_ROUTING_DIRTY sets it, the rebuild clears it).
-    const ROUTING_DIRTY: usize = 0x0AB7_7B90 + 0x2787;
+    const ROUTING_DIRTY: usize = MAPPER + 0x2787;
     /// Frames the byte is set for after a change of sources, at most.
     const RELISTEN_FRAMES: u8 = 30;
 
@@ -2066,8 +2345,9 @@ mod game {
         let exit_tap = was_overlay && crate::confine::take_overlay_tap(k.cfg.overlay_key);
         let presses = host::os::take_presses();
         let mut table = host::keys::read_game_keyboard();
+        let overlay_key = k.cfg.overlay_key;
         let overlay_down = |code| {
-            if exit_tap && Some(code) == k.cfg.overlay_key {
+            if exit_tap && Some(code) == overlay_key {
                 return true;
             }
             if config::is_mouse_button(code) {
@@ -2077,7 +2357,9 @@ mod game {
                     || host::os::async_key_down(i32::from(code)))
             }
         };
-        if let Some(on) = k.overlay.step(k.cfg.overlay_key, switch_focus, overlay_down) {
+        // A key pressed for the key page is no overlay switch, even the switch's own.
+        let switching = switch_focus && !crate::keymenu::capturing();
+        if let Some(on) = k.overlay.step(k.cfg.overlay_key, switching, overlay_down) {
             k.overlay.publish();
             k.log.line(if on { "OVERLAY mode on: the cursor is free, the game gets no keys or clicks" } else { "OVERLAY mode off" });
             if on {
@@ -2088,6 +2370,21 @@ mod game {
                 }
             }
         }
+        // One sample for both paths. A notch arriving after this swap belongs to the next step.
+        let wheel_sample = {
+            let page_focus = switch_focus && !crate::overlay::external();
+            if !page_focus {
+                PAGE_FOCUS_LOST.store(true, Ordering::Release);
+            }
+            let down = |key: Option<u16>| {
+                let is = |c: &u16| page_focus && overlay_down(*c);
+                match key {
+                    Some(c) => Some(c).filter(is),
+                    None => crate::keymenu::candidates().find(is),
+                }
+            };
+            k.key_page_step(now, &down)
+        };
         let overlay = crate::overlay::on();
         if was_overlay || overlay {
             let key = k.overlay.exit_key(k.cfg.overlay_key).filter(|_| switch_focus && !host::native::on());
@@ -2110,7 +2407,6 @@ mod game {
         // Scroll notches become key presses one at a time: each press lasts wheel_ms, then the key
         // stays up for a gap before the next, and at most 2 notches wait (a fast spin is 1-2
         // steps, not a jump through the whole list).
-        let wheel_sample = WHEEL.swap(0, Ordering::Relaxed);
         let wheel_sample = if was_overlay || focus.is_none() { 0 } else { wheel_sample };
         let wheel_delta = (wheel_sample >> 32) as i32;
         let wheel = wheel_sample as i32;
@@ -2204,6 +2500,8 @@ mod game {
 
         let spare = |c: usize| config::is_spare(c as u16);
         let keys_down = wheel != 0
+            // A key asked for by the key page: what the host makes of it is no controller.
+            || crate::keymenu::capturing()
             || held.iter().any(|&c| !spare(usize::from(c)))
             || {
                 #[cfg(feature = "os-keys")]
@@ -2213,11 +2511,10 @@ mod game {
                 any
             };
         let auto = k.cfg.host_pad == config::HostPad::Auto;
-        // SAFETY: the game image is mapped at `base`; seven bytes of its code.
         let auto_ok = k.installed.pad
             && k.installed.input
             && auto
-            && unsafe { core::slice::from_raw_parts((base + LISTENERS_STALE_READ.0) as *const u8, 7) } == LISTENERS_STALE_READ.1;
+            && listeners_known(base);
         if auto && !auto_ok && !k.auto_warned {
             k.auto_warned = true;
             k.log.line("DEVICE host_pad = auto needs the pad hooks, the input update hook and the supported build's listener registry, which are not all there: the host's pad is ignored");
@@ -2285,6 +2582,12 @@ mod game {
         // SAFETY: the supported image is mapped at `base`; plain reads of the game's player data.
         let (own_pad, in_vehicle, driver, kind) = unsafe { play_state(base) };
         let state = state_name(&k.cfg, own_pad, in_vehicle, driver, kind);
+        // Menus and the map consume clicks before the phone HUD is checked.
+        // Never let that consumption masquerade as a physical release.
+        let phone_buttons_readable = !interrupted && !switched && !pad_mode && !was_overlay;
+        if !own_pad {
+            k.phone_buttons.filter(false, phone_buttons_readable, &mut held);
+        }
         let watch_interactions = state == "foot" && !pad_mode && focus.is_some();
         runtime::WATCH_INTERACTIONS.store(watch_interactions, Ordering::Relaxed);
         if !watch_interactions {
@@ -2360,6 +2663,7 @@ mod game {
         }
         k.pause_tab = pause_tab;
         let mut map_click: Option<u16> = None;
+        let was_dragging = k.map_pointer.dragging;
         if on_map && !k.map_open {
             crate::worldmap::reset_cursor();
             k.log.line("MAP open: the mouse moves the map's cursor, a left drag pans, the wheel zooms");
@@ -2385,24 +2689,24 @@ mod game {
                 crate::worldmap::zoom(if k.cfg.map_wheel_invert { -notches } else { notches });
             }
             let button = held.contains(&0x01);
-            if button && !k.map_button {
-                k.map_moved = 0;
-                k.map_dragging = false;
+            if interrupted || pad_mode {
+                k.map_pointer = Default::default();
             }
-            if !button && k.map_button {
-                // Losing the mouse to another window, overlay or device is not a click.
-                if !k.map_dragging && !interrupted && !pad_mode {
+            let edges = MAP_BUTTONS.lock().sample(!interrupted && !pad_mode && !host::native::on(), button);
+            if let Some(hwnd) = focus.filter(|_| !pad_mode) {
+                let absolute = camera::ABSOLUTE.load(Ordering::Relaxed);
+                let client = k.map_pointer.sample_client(button, host::os::cursor_in_client(hwnd),
+                    absolute, moved.0 != 0, host::os::clip_now);
+                if k.map_pointer.map_button(button, client, edges, k.cfg.map_click_slop) {
                     map_click = Some(0x01);
                 }
-                k.map_dragging = false;
             }
-            k.map_button = button;
             held.retain(|&c| c != 0x01);
         } else if k.map_open {
             k.map_pan_run = None;
             crate::worldmap::clear();
-            k.map_button = false;
-            k.map_dragging = false;
+            *MAP_BUTTONS.lock() = MapButtons::Off;
+            k.map_pointer = Default::default();
         }
         k.map_open = on_map;
         // Lockpick minigames (slim jim, hotwire, snap gun): open while the game reads their stick
@@ -2680,11 +2984,23 @@ mod game {
             k.lr_queue -= k.lr_queue.signum();
         }
         let phone_sensitivity = k.cfg.mouse.phone_navigation_sensitivity;
+        let track_open = world && own_pad && state != "menu" && !pad_mode && !switched
+            && !interrupted && !overlay && !was_overlay && !minigame && !arcade;
+        let open_press = track_open && !k.phone_on && held.iter().any(|&vk| {
+            !k.down.get(&vk).copied().unwrap_or(false) && k.cfg.native_is("PHONE",vk)
+        });
+        if open_press {
+            crate::phone_surface::pressed(now);
+        }
+        if open_press || k.phone_call.tracking_press() {
+            k.phone_call.key(now, track_open && crate::phone_surface::available() && k.cfg.mouse.phone_pointer(),
+                open_press, held.iter().any(|&vk| k.cfg.native_is("PHONE",vk)));
+        }
         let phone_was = k.phone_browsed;
         if focus.is_none() || !own_pad || minigame || pad_mode || arcade {
             k.phone_on = false;
             k.phone_scan_at = 0;
-        } else if now >= k.phone_scan_at {
+        } else if k.phone_call.scan_due(now, k.phone_scan_at) {
             k.phone_on = crate::phone_hud::visible(base);
             k.phone_scan_at = now + 50;
         }
@@ -2706,16 +3022,16 @@ mod game {
             }
         }
         let call = k.phone_call.step(now, k.phone_on, hooks::learn::read_within);
+        if k.phone_on { crate::phone_surface::trace_context(now,call,hooks::learn::read_within(0x1A9,1)); }
         if call != k.phone_call_on {
             k.phone_call_on = call;
             k.log.line(if call { "PHONE in a call: the mouse is the camera's" } else { "PHONE call over" });
         }
         let phone_mode = crate::phone_navigation::PhoneMode::from_state(k.phone_on, call, phone_sensitivity);
         let phone_here = phone_mode.browsed;
-        let phone_nav = phone_mode.motion_nav;
         if phone_here != k.phone_browsed {
             k.log.line(if phone_here {
-                "PHONE open: clicks and wheel use [menu]"
+                "PHONE open: browsing"
             } else {
                 "PHONE closed"
             });
@@ -2728,31 +3044,37 @@ mod game {
         if core::mem::replace(&mut k.phone_camera_on, phone_camera) != phone_camera {
             k.log.line(if phone_camera { "PHONE camera open: the wheel zooms" } else { "PHONE camera closed" });
         }
-        // The wheel scrolls the page when the open app reads a right stick (phone_scroll.rs).
+        let phone_menu = phone_here.then(|| k.cfg.chain("menu", false));
+        // A selectable inbox also reads the page axis (phone_scroll.rs).
         let phone_scrolls = if phone_here && !phone_camera {
             k.phone_scroll.step(now, hooks::learn::read_within)
         } else {
             k.phone_scroll = Default::default();
             false
         };
+        // The phone takes over without a change of player state. A weapon
+        // notch, including a queued one, must not move the new selection.
+        if phone_here && !phone_was && wheel_pending {
+            crate::discard_old_wheel(wheel, &mut held, &mut k.wheel_queue, &mut k.wheel_until, &mut k.wheel_next);
+        }
         if phone_scrolls != k.phone_scrolling {
             k.phone_scrolling = phone_scrolls;
             let l = if phone_scrolls {
                 alloc::format!("PHONE the page scrolls with {}: the wheel scrolls it", k.phone_scroll.line(now))
             } else {
-                String::from("PHONE no page scroll read: the wheel steps up / down")
+                String::from("PHONE reading axis inactive")
             };
             k.log.line(&l);
         }
         // A click that started the call (or put the phone away) is no attack: its button counts
         // again once let go. Leftover scroll notches from browsing the phone don't switch weapons.
-        for (down, code) in k.phone_buttons.iter_mut().zip([0x01, 0x02]) {
-            *down = held.contains(&code) && (phone_here || *down);
-            if *down && !phone_here {
-                held.retain(|&c| c != code);
-            }
+        if own_pad {
+            k.phone_buttons.filter(phone_here, phone_buttons_readable, &mut held);
         }
         if phone_was && !phone_here {
+            if crate::phone_surface::available() {
+                k.log.line(&crate::phone_surface::status());
+            }
             held.retain(|&code| !matches!(code, config::WHEEL_UP | config::WHEEL_DOWN));
             k.wheel_queue = 0;
             k.wheel_until = [0; 2];
@@ -2767,7 +3089,10 @@ mod game {
                 && own_pad && !pool_ball && !pool_cue && !cable,
             hooks::learn::read_within,
         );
-        k.photo.filter_keys(&k.cfg, &mut held);
+        // An interrupted sample does not mean a held Studio key was released.
+        if focus.is_some() && !pad_mode && !overlay {
+            k.photo.filter_keys(&k.cfg, &mut held);
+        }
         if photo != was_photo {
             k.tap_hold.clear();
             k.toggled.clear();
@@ -2830,16 +3155,35 @@ mod game {
         let car_list = world && state == "car" && !pad_mode && shop_accept;
         let car_list_was = core::mem::replace(&mut k.car_list, car_list);
         let list_open = k.picker_open || car_list;
+        let keyboard_live = focus.is_some() && world && !pad_mode;
         let phone_click = held.contains(&0x01);
-        if !phone_here {
-            k.phone_accept_until = 0;
-        } else if phone_was && phone_click && !k.phone_click_down {
-            k.phone_accept_until = now + k.cfg.tap_ms;
-        }
-        k.phone_click_down = phone_click;
+        let touch_allowed = crate::phone_surface::available() && phone_here && keyboard_live && !photo && !on_map
+            && !was_overlay && !interrupted && !switched
+            && state != "menu" && k.cam_ok && k.cfg.mouse.phone_pointer()
+            && phone_menu.as_deref().is_some_and(|m|crate::phone_touch::menu_tap(&k.cfg,m));
+        let touch_view = crate::phone_surface::sample_page(touch_allowed, now, phone_scrolls);
+        let touch_now = touch_view.is_some();
+        // Don't turn the camera between the phone HUD becoming visible
+        // and the first layout pass. Unsolicited calls retain free look.
+        let phone_nav = phone_mode.motion_nav || touch_now || touch_allowed && k.phone_call.opening(now);
+        let opening_visual = !touch_now && touch_allowed && k.phone_call.opening(now)
+            && crate::phone_surface::available();
+        let fallback_click = k.phone_menu_click.step(now, phone_click, phone_here
+            && !opening_visual && !touch_now && !interrupted && !switched && !overlay && !was_overlay,
+            k.cfg.tap_ms);
+        // A zero strength explicitly requests the player's own menu
+        // bindings. Otherwise a wheel report can only move content.
+        let pointer_wheel = (touch_now || opening_visual) && k.cfg.mouse.phone_scroll_strength > 0.;
+        let mut touch_motion = crate::phone_absolute::Sample::default();
         let phone_motion = if phone_nav {
+            // The phone is the sole consumer until the camera takes over again.
             camera::NATIVE_ON.store(false, Ordering::Release);
-            Some(camera::take())
+            Some(if let Some(d) = touch_view {
+                let (delta, sample) = crate::phone_absolute::take(d.id, camera::take, ||
+                    focus.and_then(host::os::message_client_size));
+                touch_motion = sample;
+                delta
+            } else { camera::take() })
         } else {
             if k.phone_nav_was {
                 k.phone_navigation = Default::default();
@@ -2848,12 +3192,61 @@ mod game {
             None
         };
         k.phone_nav_was = phone_nav;
-        let phone_nav_key = phone_motion.and_then(|(dx, dy)| {
+        if !touch_now {
+            crate::phone_absolute::stop();
+            if touch_allowed {
+                let free = opening_visual && !phone_click && wheel==0 && !wheel_pending
+                    && !held.contains(&0x02) && !crate::phone_touch::navigating(&k.cfg, &held);
+                crate::phone_surface::raising(now,free,phone_motion.unwrap_or_default(),
+                    crate::phone_touch::speed(k.cfg.mouse.phone_touch_speed,false));
+            }
+        }
+        // Take the unfurled Windows delta before the generic wheel's held-key
+        // and gap can throttle it. A user macro must keep its own timing.
+        let raw_page = phone_menu.as_deref().filter(|menu| pointer_wheel && touch_now && wheel_delta != 0
+            && crate::phone_scroll::nav_only(&k.cfg, menu, &held, k.wheel_queue))
+            .and_then(|menu| crate::phone_scroll::page_motion(&k.cfg, menu, wheel_delta));
+        if raw_page.is_some() {
+            crate::discard_old_wheel(0, &mut held, &mut k.wheel_queue, &mut k.wheel_until, &mut k.wheel_next);
+        }
+        let absolute = phone_motion == Some((0,0)) && touch_motion.delta != (0,0);
+        let touch_output = if touch_allowed {
+            let gain = |positioned| crate::phone_touch::speed(k.cfg.mouse.phone_touch_speed, positioned);
+            k.phone_glass.observe(now, touch_now);
+            let location = if phone_click && k.cfg.mouse.phone_absolute && touch_now {
+                k.phone_glass.down(touch_motion, focus, touch_view.is_some_and(|d| d.launcher))
+            } else { Default::default() };
+            let click_first = raw_page.is_some() && k.phone_finger.fresh_press(phone_click);
+            let wheeling = !click_first && (raw_page.is_some() || wheel != 0 || wheel_pending
+                || held.iter().any(|&vk| matches!(vk,config::WHEEL_UP|config::WHEEL_DOWN)));
+            let page_scroll = pointer_wheel && wheeling && phone_menu.as_deref().is_some_and(|menu|
+                crate::phone_scroll::nav_only(&k.cfg, menu, &held, k.wheel_queue));
+            let mut out = k.phone_finger.step(crate::phone_touch::Frame {
+                now, display:touch_view.unwrap_or_default(), delta:touch_motion.delta,
+                edges:touch_motion.edges, during_press:touch_motion.during_press, left:phone_click,
+                contact: location.at,
+                reader:(phone_scrolls || touch_view.is_some_and(|d|d.document)) && k.cfg.mouse.phone_scroll_strength>0.,
+                page_scroll,
+                cancel: location.outside || held.contains(&0x02) || (wheeling && !page_scroll)
+                    || crate::phone_touch::navigating(&k.cfg, &held),
+            },gain(absolute),k.cfg.tap_ms);
+            if let Some(d) = touch_view.filter(|_| pointer_wheel) {
+                out.scroll_input(d, page_scroll, phone_click, raw_page);
+            }
+            // A paint can see a different device than the last poll.
+            if out.preview_speed.is_some() { out.preview_speed=Some([gain(false),gain(true)]); }
+            out
+        } else {
+            k.phone_glass = Default::default();
+            k.phone_finger.cancel(phone_click);
+            crate::phone_touch::Output::default()
+        };
+        crate::phone_surface::publish(now, &touch_output);
+        let phone_nav_key = phone_motion.filter(|_|phone_mode.motion_nav).and_then(|(dx, dy)| {
             let other_input = held.iter().any(|&code| matches!(code,
                 0x01 | 0x02 | 0x0D | 0x20 | 0x25..=0x28 | 0xA2 | config::WHEEL_UP | config::WHEEL_DOWN));
             k.phone_navigation.update(now, dx, dy, phone_sensitivity, !phone_was || other_input)
         });
-        let phone_menu = phone_here.then(|| k.cfg.chain("menu", false));
         // Reuse only the phone menu's mouse controls. Their gameplay bindings would fire
         // or change weapons behind the phone.
         let phone_mouse = |code| matches!(code, 0x01 | 0x02 | config::WHEEL_UP | config::WHEEL_DOWN);
@@ -2903,7 +3296,7 @@ mod game {
                 k.fishing_fast = false;
             }
         }
-        let aim = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here && !photo && !arcade;
+        let aim_held = k.cfg.aim_key.is_some_and(|a| held.contains(&a)) && !phone_here && !photo && !arcade;
         // Photo mode from a vehicle has the keys it has on foot (photo_car.rs).
         hooks::learn::set_tracking(hooks::learn::PHOTO_CAR_READS, in_vehicle && state != "passenger");
         let photo_car = k.photo_watch.step(now, state, hooks::learn::read_recently);
@@ -2948,10 +3341,8 @@ mod game {
         let car_shop = state == "car" && (shop_tabs || shop_accept);
         // Keep the menu aliases under [photo] even when the game has returned the pad.
         let binding_state = if photo { "menu" } else if car_shop || photo_car { "foot" } else { state };
-        let mut chain = k.cfg.chain(binding_state, aim);
         // The viewfinder closes the phone HUD but still polls the flash binding.
         // The physical key reaches the host directly, independently of the alias.
-        let keyboard_live = focus.is_some() && world && !pad_mode;
         let camera_keys = keyboard_live && own_pad && !in_vehicle
             && binding_state == "foot" && !phone_here && !minigame && !arcade;
         // SAFETY: as for play_state. The hooks only compare these addresses.
@@ -2962,6 +3353,18 @@ mod game {
         );
         hooks::learn::set_tracking(hooks::learn::VIEWFINDER_READS, watch_camera);
         let viewfinder = watch_camera && crate::viewfinder::matches(hooks::learn::read_within);
+        let can_aim = camera_keys && state == "foot" && !viewfinder && !phone_nav
+            && !shop_accept && !shop_tabs && !list_open && !on_map && !overlay && !interrupted
+            && !k.fishing_active && !pool_shot && !pool_ball && !cable;
+        let aim = crate::scope::aiming(&k.cfg, aim_held, can_aim,
+            gun && k.hand_raw.flatten().is_some(), || {
+                let st = state_for(k.ids.aim?);
+                // As in the existing action trace, +0x14 is the current game value.
+                // The host reader returns zero for an unavailable row.
+                if !crate::peek::ptr(st) { return None; }
+                Some(f32::from_bits(crate::peek::r32(st + 0x14)))
+            });
+        let mut chain = k.cfg.chain(binding_state, aim);
         let watch_preview = shop_accept && shop_tabs && camera_keys && !viewfinder && !aim
             && k.cfg.mouse.camera != CameraMode::Off && !crate::picker::cancel_held(&k.cfg, &held);
         hooks::learn::set_tracking(hooks::learn::SHOP_LOOK_READS, watch_preview);
@@ -3170,13 +3573,37 @@ mod game {
         }
         if let Some(menu) = phone_menu.as_deref() {
             let strength = k.cfg.mouse.phone_scroll_strength;
+            let axis_view = touch_view.filter(|_| pointer_wheel);
+            for (id, v) in k.phone_scroll.axis_fallback(now, axis_view, &touch_output, strength) {
+                *values.entry(id).or_insert(0.0) += v;
+            }
+            if touch_output.back {
+                // A verified in-app back arrow uses the player's own native binding.
+                virt.extend(k.cfg.keybind.iter().find(|(name,_)|name=="GAME_MENU_CANCEL").map(|entry|entry.1));
+            }
+            if let Some(way)=touch_output.direction {
+                if let Some(up)=way.vertical().filter(|_| phone_scrolls && strength>0.) {
+                    let amount=strength*touch_output.read_strength.unwrap_or(1.);
+                    for (id,v) in k.phone_scroll.feed(now,up,amount) {
+                        *values.entry(id).or_insert(0.0)+=v;
+                    }
+                } else if touch_output.read_strength.is_none() {
+                    // A known page may still be waiting for a stable document axis.
+                    virt.extend(way.key(&k.cfg));
+                }
+            }
             for code in [0x01, 0x02, config::WHEEL_UP, config::WHEEL_DOWN] {
-                let active = if code == 0x01 { now < k.phone_accept_until } else { phone_was && held.contains(&code) };
+                let active = if code == 0x01 { touch_output.accept || fallback_click } else { held.contains(&code) };
                 let wheel = matches!(code, config::WHEEL_UP | config::WHEEL_DOWN);
-                if active && wheel && phone_scrolls && strength > 0.0 {
+                if active && wheel && strength > 0.0 {
                     if let Some(up) = crate::phone_scroll::direction(&k.cfg, menu, code) {
-                        for (id, v) in k.phone_scroll.feed(now, up, strength) {
-                            *values.entry(id).or_insert(0.0) += v;
+                        // Pointer pages consumed the raw report above. Without a
+                        // surface, only a stable document axis may take the pulse.
+                        // Never turn an exhausted scroll into a selection change.
+                        if !pointer_wheel && phone_scrolls {
+                            for (id, v) in k.phone_scroll.feed(now, up, strength) {
+                                *values.entry(id).or_insert(0.0) += v;
+                            }
                         }
                         continue;
                     }
@@ -3540,6 +3967,10 @@ mod game {
         // The native bindings of those keys: the game only hears of them from here.
         #[cfg(feature = "os-keys")]
         virt.extend(os_keys);
+        // Accept in a menu, for the key page: its key, or a click on a row of the list.
+        let accept = crate::keymenu::accept_key(&k.cfg.keybind);
+        k.accept_down = state == "menu" && accept.is_some_and(|a| held.contains(&a) || virt.contains(&a))
+            && (!held.contains(&0x01) || crate::menu::click_on_row());
         virt.sort_unstable();
         virt.dedup();
         if k.kb_dev < 32 {
@@ -3585,10 +4016,8 @@ mod game {
             let (level, key) = (k.throttle, k.cfg.prompt_label(k.cfg.pressure_key).unwrap_or_default());
             let mut lines: Vec<String> = Vec::new();
             let both = triggers_held == [true; 2];
-            let picture = |w: f32, h: f32| match split {
-                Some(levels) => crate::meter::spec_split_at(levels, &key, w, h),
-                None => crate::meter::spec_at(level, &key, both, w, h),
-            };
+            let compact = k.cfg.pressure_meter_compact;
+            let picture = |w: f32, h: f32| crate::meter::picture_at(level, split, &key, both, compact, w, h);
             k.meter_ui.update(base, now, k.pressure_held, picture, &mut |l| lines.push(String::from(l)));
             for l in &lines {
                 k.log.line(l);
@@ -3621,7 +4050,6 @@ mod game {
         // camera swinging back.
         camera::NO_COAST.store(k.cfg.mouse.no_coast && !pad_mode, Ordering::Relaxed);
         camera::BYPASS_ON.store(native, Ordering::Relaxed);
-        camera::IN_VEHICLE.store(in_vehicle && !pad_mode, Ordering::Relaxed);
         crate::worldmap::DRAG_INVERT.store(k.cfg.map_drag_invert, Ordering::Relaxed);
         let mut rec_mouse = (0, 0);
         let mut want_out = false;
@@ -3676,6 +4104,17 @@ mod game {
             k.log.line(if plane { "PLANE the mouse is the stick: up / down pitch, sideways the rudder (a helicopter: the roll)" } else { "PLANE mouse steering suspended" });
         }
         // Steering a plane, the camera swings back behind it (the game's): the mouse doesn't move it.
+        let in_veh_kbm = in_vehicle && !pad_mode;
+        let watch_aim = in_veh_kbm && k.cfg.mouse.vehicle_auto_center == 2 && live && world && !interrupted
+            && !plane && !photo && !arcade && !phone_here && !wheel_now && !menu_blocks_look
+            && !car_shop && !radio && !minigame && !pressure_down && !cable && !layers.iter().any(|n| n == "talk");
+        let veh_aim = watch_aim && Config::vehicle_aim_active(
+            &routed_held, &k.virt_down, &values,
+            |id| k.keybound.get(&id).filter(|(_, lists)| k.kb_dev < 32 && !lists.is_empty()).map(|(key, _)| *key),
+            |id| action_active(base, id),
+        );
+        camera::IN_VEHICLE.store(in_veh_kbm, Ordering::Relaxed);
+        camera::set_vehicle_aiming(watch_aim, veh_aim);
         camera::AUTO_CENTER_MODE.store(if plane { 0 } else { k.cfg.mouse.vehicle_auto_center }, Ordering::Relaxed);
         if pressure_down != k.pressure_held {
             k.pressure_held = pressure_down;
@@ -3903,37 +4342,10 @@ mod game {
                     k.log.line("MENU hover on: the item under the mouse gets the focus");
                 }
             }
-            // A remote desktop moves the Windows cursor with no relative counts (issue 171): there
-            // the cursor's own movement counts.
-            let at = if on_map && !host::os::cursor_pinned() { focus.and_then(host::os::cursor_in_client).filter(|c| c.2).map(|(x, y, _)| (x, y)) } else { None };
-            let before = core::mem::replace(&mut k.map_cursor_at, at);
-            let (mut mdx, mut mdy) = (mdx, mdy);
-            if let (Some((x, y)), Some((x0, y0)), (0, 0)) = (at, before, (mdx, mdy)) {
-                (mdx, mdy) = (((x - x0) * 1920.0) as i32, ((y - y0) * 1080.0) as i32);
-            }
-            if on_map && (mdx, mdy) != (0, 0) {
-                // The map's cursor follows the mouse (counts as pixels of a 1920 x 1080 screen); past a
-                // few counts with the left button held it drags the map point under it along.
-                if k.map_button {
-                    k.map_moved = k.map_moved.saturating_add(mdx.abs() + mdy.abs());
-                    if k.map_moved > k.cfg.map_click_slop && !k.map_dragging {
-                        k.map_dragging = true;
-                        k.log.line("MAP drag: the map point under the cursor goes with it");
-                    }
-                }
-                // Where the host shows the Windows cursor on the map (it lets the mouse go there), the
-                // map's cursor sits under it; else it moves by the counts.
-                match focus.and_then(host::os::cursor_in_client) {
-                    Some((x, y, true)) if !host::os::cursor_pinned() => crate::worldmap::cursor_to(x, y, k.map_dragging),
-                    _ => {
-                        let s = k.cfg.map_cursor_speed;
-                        let (dx, dy) = (mdx as f32 * s / 1920.0, mdy as f32 * s / 1080.0);
-                        if k.map_dragging {
-                            crate::worldmap::drag_cursor(dx, dy);
-                        } else {
-                            crate::worldmap::move_cursor(dx, dy);
-                        }
-                    }
+            if on_map && focus.is_some() && !pad_mode {
+                k.map_pointer.relative((mdx, mdy), k.cfg.map_cursor_speed, k.cfg.map_click_slop);
+                if k.map_pointer.dragging && !was_dragging {
+                    k.log.line("MAP drag: the map point under the cursor goes with it");
                 }
             }
             if live {
@@ -4719,6 +5131,10 @@ mod game {
                 let l = alloc::format!("HOOKS {n}");
                 log.line(&l);
             }
+            log.line(&match crate::keymenu::install(base, host::hooks::game_size()) {
+                Ok(how) => alloc::format!("KEYMENU the key page: {how}"),
+                Err(e) => alloc::format!("KEYMENU no key page: {e}"),
+            });
             match hooks::install_lookup(base, host::hooks::game_size()) {
                 Ok(()) => {
                     log.line("WHEELMAP hidden mappings (the wheel's LB, focus mode's L3+R3, the radio menu's D-pad left) are caught as the game walks them and rebound natively");
@@ -4866,6 +5282,8 @@ mod game {
                 #[cfg(feature = "os-keys")]
                 pad_check: 0,
                 overlay: crate::overlay::Switch::default(),
+                key_page: Default::default(),
+                accept_down: false,
                 door: Default::default(),
                 talk_shut: Vec::new(),
                 picker_open: false,
@@ -4883,9 +5301,7 @@ mod game {
                 pause_tab: false,
                 map_pan_run: None,
                 map_step_ms: 0,
-                map_button: false,
-                map_moved: 0,
-                map_dragging: false,
+                map_pointer: Default::default(),
                 throttle: 1.0,
                 car_throttle: Default::default(),
                 pressure_held: false,
@@ -4961,7 +5377,6 @@ mod game {
                 fly: false,
                 fly_look: false,
                 repeat_from: BTreeMap::new(),
-                map_cursor_at: None,
                 plane_ms: 0,
                 arcade: false,
                 arcade_game: None,
@@ -5016,10 +5431,11 @@ mod game {
                 phone_camera: Default::default(),
                 phone_camera_on: false,
                 phone_call_on: false,
-                phone_buttons: [false; 2],
+                phone_buttons: Default::default(),
+                phone_finger: Default::default(),
+                phone_glass: Default::default(),
+                phone_menu_click: Default::default(),
                 phone_scan_at: 0,
-                phone_click_down: false,
-                phone_accept_until: 0,
                 phone_navigation: Default::default(),
                 wheel_key_ms: 0,
                 viewfinder: Default::default(),
@@ -5037,6 +5453,7 @@ mod game {
             state.log.line(&l);
             let id = |s: &Controls, n: &str| s.action_id(n);
             state.ids = Ids {
+                aim: id(&state, "AIM"),
                 wheel: id(&state, "OPEN_WHEEL_MENU"),
                 look_lr: id(&state, "LOOK_LR"),
                 look_ud: id(&state, "LOOK_UD"),
@@ -5044,6 +5461,16 @@ mod game {
                 wheel_y: [id(&state, "HUD_QUICK_SELECT_RIGHT_AXIS_Y"), id(&state, "RADIAL_MENU_NAV_UD")],
             };
             state.load_config(true);
+            // The initial Config::default() has the pointer enabled. Read
+            // the player's settings before installing any phone UI sites.
+            if state.menu_ok && state.cam_ok && state.cfg.mouse.phone_pointer() {
+                let linked = crate::phone_surface::install(base, host::hooks::game_size());
+                state.log.line(if linked {
+                    "PHONE pointer ready on the supported phone UI"
+                } else {
+                    "PHONE no matching UI, keeping the keyboard and menu controls"
+                });
+            }
             state.cfg_check_at = sys::now_ms() + 1000;
             // VODKA's own keyboard mode (vodka.rs): once, from the file VODKA's launcher passed.
             let (found, l) = crate::vodka::check(state.cfg.vodka);
@@ -5253,6 +5680,18 @@ mod game {
         pub fn atm_hints() -> [bool; 2] {
             let hints = ATM_HINTS.load(Ordering::Relaxed);
             [hints & 1 != 0, hints & 2 != 0]
+        }
+
+        static KEYS_CHANGED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+        /// truekeys.ini was read again with other keys: the prompts on screen still show the old ones.
+        pub(crate) fn note_keys_changed() {
+            KEYS_CHANGED.fetch_add(1, Ordering::Release);
+        }
+
+        /// How many times that happened.
+        pub fn keys_changed() -> u32 {
+            KEYS_CHANGED.load(Ordering::Acquire)
         }
 
         static WHEEL_OPEN: AtomicBool = AtomicBool::new(false);

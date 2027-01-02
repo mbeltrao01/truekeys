@@ -57,6 +57,10 @@ const WRITE_BUTTON: u32 = 0x0439_EEB0;
 const WRITE_TRIGGER: u32 = 0x0439_EEF0;
 const WRITE_LEFT_STICK: u32 = 0x001F_EC90;
 const WRITE_RIGHT_STICK: u32 = 0x020C_D2B0;
+/// `set_connected(device, connected)`: the game's controller read (0x1407A4150) and a host's own call
+/// it every frame. With 0 they leave out the four functions above.
+#[cfg(feature = "os-keys")]
+const SET_CONNECTED: u32 = 0x01BC_F170;
 const BUTTON_CALLS: [u32; 14] = [
     0x007A_4339, 0x007A_4350, 0x007A_4364, 0x007A_4378, 0x007A_438C, 0x007A_43A0, 0x007A_43B4,
     0x007A_43CB, 0x007A_43E2, 0x007A_43F6, 0x007A_440A, 0x007A_4421, 0x007A_4438, 0x007A_444E,
@@ -714,10 +718,12 @@ enum Writer {
     Trigger,
     LeftStick,
     RightStick,
+    #[cfg(feature = "os-keys")]
+    Connected,
 }
 
 /// Where the stock code of each is reached once its entry leads here (0 = the entry is as it was).
-static STOCK_WRITERS: [AtomicUsize; 4] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+static STOCK_WRITERS: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
 
 fn stock_writer(w: Writer, entry: usize) -> usize {
     match STOCK_WRITERS[w as usize].load(Ordering::Acquire) {
@@ -732,14 +738,65 @@ unsafe extern "system" fn write_trigger(device: *mut u8, axis: u32, raw: f32, dz
     trigger(device, axis, raw, dz, limit, f(if axis == 0 { &LT } else { &RT }));
 }
 
+/// A `pad:` input was written to the missing controller last frame: one more write lets go of it.
+#[cfg(feature = "os-keys")]
+static PAD_ALONE: AtomicU32 = AtomicU32::new(0);
+
+/// `pad:` targets with no controller there. The game leans a motorbike or bicycle only from the left
+/// stick itself (the actions alone, whether driven by the mod or by a native key, don't lean it), and
+/// without a controller nothing writes that stick. So the first controller stays connected, as a
+/// stand-in pad is on other hosts (let go again, the game would ask for the controller back), and the
+/// `pad:` inputs go to the game's own write functions. From there they don't count as a controller in
+/// use ([`host_pad_seen`]). After TrueKeys PR #404.
+#[cfg(feature = "os-keys")]
+unsafe extern "system" fn set_connected(device: *mut u8, connected: u8) {
+    let base = BASE.load(Ordering::Relaxed);
+    let stock = |w: Writer, rva: u32| stock_writer(w, base + rva as usize);
+    let set: unsafe extern "system" fn(*mut u8, u8) = core::mem::transmute(stock(Writer::Connected, SET_CONNECTED));
+    // +0x2C: the device's controller number.
+    if device.is_null() || device.add(0x2C).cast::<u32>().read_unaligned() != 0 {
+        set(device, connected);
+        return;
+    }
+    if connected != 0 {
+        // Pulled out with an input held: the first frame without it lets go.
+        PAD_ALONE.store(1, Ordering::Relaxed);
+        set(device, connected);
+        return;
+    }
+    set(device, 1);
+    let on = |flag: &AtomicU32, x: &AtomicU32, y: &AtomicU32| if flag.load(Ordering::Relaxed) != 0 { (f(x), f(y)) } else { (0.0, 0.0) };
+    let held = crate::pad_entry::Held {
+        buttons: HELD.load(Ordering::Relaxed),
+        triggers: [f(&LT), f(&RT)],
+        left: on(&STICK, &LX, &LY),
+        right: on(&RSTICK, &RX, &RY),
+    };
+    if PAD_ALONE.swap(u32::from(held.any()), Ordering::Relaxed) == 0 && !held.any() {
+        return;
+    }
+    let button: unsafe extern "system" fn(*mut u8, u32, u32) = core::mem::transmute(stock(Writer::Button, WRITE_BUTTON));
+    for (i, down) in held.buttons() {
+        button(device, i, down);
+    }
+    // The last two: the dead zones at the bottom and the top.
+    let trigger: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) = core::mem::transmute(stock(Writer::Trigger, WRITE_TRIGGER));
+    trigger(device, 0, held.triggers[0], 0.0, 0.0);
+    trigger(device, 1, held.triggers[1], 0.0, 0.0);
+    let stick: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(stock(Writer::LeftStick, WRITE_LEFT_STICK));
+    stick(device, held.left.0, held.left.1);
+    let stick: unsafe extern "system" fn(*mut u8, f32, f32) = core::mem::transmute(stock(Writer::RightStick, WRITE_RIGHT_STICK));
+    stick(device, held.right.0, held.right.1);
+}
+
 /// The controller hooks at the functions themselves, for a host with a controller read of its own.
 #[cfg(feature = "os-keys")]
 unsafe fn install_pad_entries(base: usize, size: usize) -> Result<(), &'static str> {
     let r = crate::pad_entry::install(
         base,
         size,
-        [WRITE_BUTTON, WRITE_TRIGGER, WRITE_LEFT_STICK, WRITE_RIGHT_STICK],
-        [write_button as *const () as usize, write_trigger as *const () as usize, write_left_stick as *const () as usize, write_right_stick as *const () as usize],
+        [WRITE_BUTTON, WRITE_TRIGGER, WRITE_LEFT_STICK, WRITE_RIGHT_STICK, SET_CONNECTED],
+        [write_button as *const () as usize, write_trigger as *const () as usize, write_left_stick as *const () as usize, write_right_stick as *const () as usize, set_connected as *const () as usize],
         |stock| {
             for (at, to) in STOCK_WRITERS.iter().zip(stock) {
                 at.store(to, Ordering::Release);

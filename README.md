@@ -14,8 +14,8 @@
 </p>
 
 > **This is a community fork** of [FiveNine/truekeys](https://github.com/FiveNine/truekeys), kept by
-> [mbeltrao01](https://github.com/mbeltrao01). Version 0.11.0 is FiveNine's main branch of 27 December
-> 2026 (its app and default keys) with this fork's controls on top. See
+> [mbeltrao01](https://github.com/mbeltrao01). Version 0.12.0 is FiveNine's 0.7.1 of 1 January
+> 2027 (its app and default keys) with this fork's controls on top. See
 > [What this fork adds](#what-this-fork-adds).
 
 Native keyboard & mouse controls for one console build of a game that PC hosts can run.
@@ -60,7 +60,18 @@ Without a window: `truekeys --install <game folder>` (also `--uninstall`, `--sta
 
 ### Changing your keys
 
-The **Bindings** tab of the same app edits `truekeys.ini` for you. Pick a player state on the left
+**In the game:** open the pause menu and pick **Key Bindings**, the last row. Each function has a
+row with its key on the right. Click it (or press Accept) and press the new key or mouse button; Esc
+cancels. When another function has that key, the game asks whether to swap the two. The Mouse tab
+has the sensitivities. The game's own buttons for restoring one setting or all of them work there
+too (all: every key, or on the Mouse tab every mouse setting). Changes are written to `truekeys.ini`
+and count at once, `[native]` keys included, and the prompts on screen follow. If a change would add
+or remove a `[native]` action (a file edited by hand can be missing some), the page saves nothing and
+asks you to make it in the app with the game closed. Restoring all keys or mouse settings saves the
+old file as `truekeys.ini.before-restore` first, then `truekeys.ini.before-<n>` on later resets.
+The page can read older encodings. Save the file as UTF-8 before editing it in the game.
+
+**In the app:** the **Bindings** tab edits `truekeys.ini` for you. Pick a player state on the left
 (on foot, a vehicle, the menus); each key on the keyboard and mouse shows what it does there. Click
 a key to see all of it in the panel below, press **Change key** and then the new key, or drag one
 key onto another to swap them. **Save** writes the file (it backs up the old one first). While the
@@ -102,6 +113,25 @@ On a German QWERTZ keyboard, if pressing Y triggers the binding for Z and vice v
 (`pengvin_swap_yz_prompts = on` under `[options]` in `truekeys.ini`). Keep binding actions to the
 letters PengVIn reports. This changes only the in-game key labels for this preset on PengVIn.
 For example, a radar bound to Z will show Y. The option is off by default.
+
+### CNF
+
+CNF (`cnf.exe`, build `cnf-ee424ca0e9`) answers the game's FidelityFX loader itself and never maps
+`amd_fidelityfx_loader_xbox.dll`, so the stand-in in the game folder is never loaded. It does load
+`avrt.dll` from its own `bin\` folder first. A build made for it takes that place: every `avrt`
+call goes on to Windows' own, it waits until CNF has mapped the game, then starts truekeys at the
+game's entry point.
+
+Take `avrt.dll` from the release and copy it to `<CNF>\bin\avrt.dll`. To build it yourself:
+
+```sh
+cargo build --release -p truekeys-runtime --features cnf --target-dir target/cnf
+```
+
+Then copy `target\cnf\x86_64-pc-windows-msvc\release\truekeys_runtime.dll` to `<CNF>\bin\avrt.dll`.
+It writes its own start log to `bin\truekeys-cnf.log` and stays off when `CNF_NO_TRUEKEYS=1` is
+set; delete `bin\avrt.dll` to remove it. truekeys itself stays installed in the game folder as
+usual.
 
 ### VODKA
 
@@ -169,6 +199,8 @@ into 0.11.0; "was confirmed" is about 0.10.6.
 
 - vodka-continued's **Native** renderer: keyboard, mouse and controller (confirmed in the game with
   0.11.0). See [below](#vodka-continued-native).
+- There, motorbikes and bicycles get the lean keys with no controller plugged in (`truekeys.asi`, after
+  pull request #404 upstream; not confirmed in the game yet).
 - In Photo Studio the walking keys (`W` / `A` / `S` / `D`) go to the camera.
 
 - The mission drone and the fly turn with the mouse, with keys of their own (`[drone]`, `[fly]`).
@@ -233,6 +265,7 @@ from Linux [cargo-xwin](https://github.com/rust-cross/cargo-xwin).
 cargo build --release -p truekeys-runtime --features asi --target-dir target/asi           # optional ASI, rename truekeys_runtime.dll to truekeys.asi
 cargo build --release -p truekeys-runtime --features standin --target-dir target/standin   # the DLL the installer puts in
 cargo build --release -p truekeys-runtime --features pengvin --target-dir target/pengvin   # the one for PengVIn (Linux installer)
+cargo build --release -p truekeys-runtime --features cnf --target-dir target/cnf           # the CNF host's bin\avrt.dll
 python3 tools/build_icon_library.py                                                        # out/input_icons_truekeys.gfx
 cd installer
 cargo build --release --target x86_64-unknown-linux-gnu                                    # the Linux installer
@@ -308,7 +341,7 @@ both programs are from this build. Normal manual editing still works with older 
 ### Controls and settings
 
 - **Bindings:** `truekeys.ini` next to the game. Saved changes apply within a second while the
-  game runs, except `[native]` lines: change those with the game closed. The file documents its own
+  game runs, except `[native]` lines: change those on the in-game page or with the game closed. The file documents its own
   format: besides plain actions a key can carry `tap:` / `tap(from-to):` (timed taps), `toggle:`
   (on until pressed again), `key:` (acts as another key), `layer:` (a section in front while it is
   held or toggled), `level:` (steps the trigger pressure) and `weapon:` (weapon slots).
@@ -334,8 +367,10 @@ both programs are from this build. Normal manual editing still works with older 
   own look input, 1:1 with no stick and no lag; `direct`, `look` and `off` are the other ways.
   `sensitivity`, with `aim_sensitivity` (right mouse held) and `vehicle_sensitivity` on top,
   `vertical_sensitivity` and `invert_y`; scopes turn slower by their field of view (`zoom_scale`).
-  In vehicles the camera stays where the mouse leaves it (`vehicle_auto_center = off`); `on` is the
-  game's own swing back behind the vehicle, `auto` swings back 1.5 s after the mouse last moved.
+  In vehicles the camera stays where the mouse leaves it by default (`vehicle_auto_center = off`).
+  Use `on` for the game's own swing back behind the vehicle. With `auto` the camera stays put while
+  aiming or firing. The game can center it again once the mouse has been still and both aim and
+  fire have been released for 1.5 s.
   While the weapon wheel is held (Tab) the mouse points at a slot (`wheel_sensitivity`).
 - **Weapon slots:** 1-6 pick a weapon class (1 unarmed, 2 melee, 3 sidearms, 4 binoculars /
   flashlight / fishing rod, 5 long guns, 6 other firearms / throwables); pressing it again goes to
@@ -352,6 +387,8 @@ both programs are from this build. Normal manual editing still works with older 
   (Anywhere else, moving the mouse sideways with both buttons held splits it too.) The key,
   the mouse travel and the affected actions are `pressure_key`, `pressure_counts` and
   `pressure_actions`; `pressure_note = off` hides the reminder shown on loading in.
+  To move the meter to the upper left and make it smaller, add `pressure_meter_compact = on`
+  under `[options]`. Leave it out or set it to `off` to keep the original centered meter.
 - **Vehicles:** W accelerates at the trigger pressure, 100% unless changed: if a car crawls or
   won't move, raise the meter. For a rev prompt, set the level the engine should hold, then hold W. Q
   opens and closes the vehicle / radio menu, which the mouse works. Motorbike and bicycle lean still
@@ -386,9 +423,22 @@ both programs are from this build. Normal manual editing still works with older 
   left, and holding `arcade_fire_key` (left click) shoots (Street Trash 3: Shift sprints, C uses
   the medkit, Space picks up). `arcade_aim_sensitivity` tunes the aim if it doesn't feel right
   (`vertical_sensitivity` scales its vertical axis).
-- **The phone:** browsed, the clicks and the wheel are the phone's (`[menu]`), whatever
-  `phone_navigation_sensitivity` is; on a page that scrolls the wheel scrolls it
-  (`phone_scroll_strength`), elsewhere it steps up and down.
+- **Door and safe keypads** use your walking keys to select a digit and Space by default to
+  press it. To change just one direction, set `keypad_up`, `keypad_down`, `keypad_left` or
+  `keypad_right` in `[options]` to a keyboard key name. Set it to `auto` to follow walking
+  again. Restart the game after changing these keys.
+- **Phone.** Open the phone (N by default), point and left-click to pick an item.
+  The wheel scrolls the page and leaves the selection alone. Stop a fast scroll by
+  clicking the visible row. Use the arrow keys and your menu accept key to navigate
+  with the keyboard. In a call, the mouse still controls the camera.
+  The pointer needs a supported phone UI and mouse camera input. To turn it off,
+  set `phone_touch = off` in `[mouse]` and restart. A positive
+  `phone_navigation_sensitivity` keeps the existing motion-to-focus mode.
+  `phone_scroll_strength` controls scrolling speed. Set it to 0 to use your
+  `[menu]` wheel bindings directly. Custom wheel shortcuts keep their bindings.
+- **Photo Studio:** pan with your walking keys. The I/J/K/L light controls and the
+  secondary tab keys for zoom stay available. A binding or an empty entry in `[photo]` takes
+  precedence over an inherited direction.
 - **Nearby locations:** on foot, hold the radar key (Z by default) and use Q and Tab to
   cycle through locations. Scrolling over a selected card won't switch weapons with the
   default bindings.
@@ -404,6 +454,10 @@ both programs are from this build. Normal manual editing still works with older 
   WheelDown = POI_CYCLE_NEXT
   ```
 
+- **Key Bindings in the pause menu:** what it shows is what `truekeys.ini` says, so the page, the app
+  and a text editor can be used in turn. The defaults follow the keyboard: on AZERTY, restoring
+  every key gives Z Q S D. If the row isn't there (another mod changed that list), the same page is
+  a set of tabs at the end of the game's Settings.
 - **Menus with the mouse:** the item under the mouse gets the focus, a click picks it (only over
   an item), and the wheel moves up and down. On the map, a click sets a waypoint, a drag moves the
   map, the middle button adds a marker and the side buttons switch tabs. The cursor stays in the
@@ -663,12 +717,14 @@ why it doesn't.
 
 &nbsp;
 
-**Cause.** `[mouse]` in `truekeys.ini`: `vehicle_auto_center = on` (the game's own swing back), or
-the sensitivities.
+**Cause.** The game can turn the camera back behind a vehicle when `vehicle_auto_center` is set
+to `on` or `auto`. Mouse speed depends on the sensitivity settings.
 
-**Fix.** `vehicle_auto_center = off` keeps the camera where the mouse leaves it (`auto`: until the
-mouse has been still for 1.5 s). `sensitivity` sets the overall speed; `aim_sensitivity`,
-`vehicle_sensitivity` and `vertical_sensitivity` multiply it. Saved changes apply at once.
+**Fix.** In `[mouse]` in `truekeys.ini`, use `vehicle_auto_center = off` to keep the camera where
+you leave it. Use `auto` to pause centering while aiming or firing and for 1.5 s after the last
+mouse movement or release, whichever comes last. `sensitivity` sets the overall speed.
+`aim_sensitivity`, `vehicle_sensitivity` and `vertical_sensitivity` multiply it. Saved changes
+apply at once.
 
 </details>
 
@@ -746,7 +802,8 @@ as `truekeys.ini.before-<n>`.
   goes through the game's own functions, reached by redirected call sites (and one UI vtable slot)
   checked against the supported build: the cameras' look input (`camera.rs`), the menus' focus, Settings controls and hover
   (`menu.rs`), the world map's camera (`worldmap.rs`), weapon slots through the game's equip
-  function (`weapons.rs`), the pressure meter as a small movie of our own on the game's UI (`ui.rs`,
+  function (`weapons.rs`), the key page in the pause menu (`keymenu/`; `rebind/` works out which lines
+  of `truekeys.ini` a function's key is on and moves them), the pressure meter as a small movie of our own on the game's UI (`ui.rs`,
   `meter.rs`), the note in the game's help text box (`toast.rs`), and the action readers and pad
   writers (`hooks.rs`).
 - **Host layer** (`crates/host`): Windows plumbing without a C runtime: allocator, files, log,

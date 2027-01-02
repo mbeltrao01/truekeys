@@ -303,7 +303,7 @@ fn keep_foot_radio(
     let personal = |(k, v): &(String, String)| changed.contains(k) && foot_radio_hold(v);
     let keys: BTreeSet<_> = user.entries().iter().filter(|e| personal(e))
         .filter_map(|(k, _)| codes::key_code(k))
-        .filter(|c| *c < codes::WHEEL_UP && !(0x7C..=0x87).contains(c)) // no wheel pulses or internal slots
+        .filter(|c| *c < codes::WHEEL_UP && !(0x7C..=0x8F).contains(c)) // no wheel pulses or internal slots
         .collect();
     let mut moved = false;
     for code in keys {
@@ -488,6 +488,13 @@ mod tests {
             Outcome::Upgraded { text, .. } => assert_eq!(text, payload::INI),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_personal_auto_camera_is_not_an_old_default() {
+        let user = payload::INI.replace("vehicle_auto_center = off", "vehicle_auto_center = auto  # mine");
+        assert!(user.contains("vehicle_auto_center = auto"));
+        assert_eq!(run(&user), Outcome::Current);
     }
 
     #[test]
