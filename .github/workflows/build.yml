@@ -30,6 +30,16 @@ jobs:
           cargo build --release -p truekeys-runtime --features pengvin --target-dir target/pengvin
           cargo build --release -p truekeys-runtime --features asi --target-dir target/asi
           cargo build --release -p truekeys-runtime --features cnf --target-dir target/cnf
+      - name: The ASI
+        run: |
+          mkdir -p dist/asi && cp target/asi/x86_64-pc-windows-msvc/release/truekeys_runtime.dll dist/asi/truekeys.asi
+          sha256sum dist/asi/truekeys.asi
+      # For hosts that run a native copy of the game and load mods (vodka-continued's Native renderer).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: truekeys-asi
+          path: dist/asi/truekeys.asi
+          if-no-files-found: error
       - name: Icon library
         run: python3 tools/build_icon_library.py
       - name: Installer (Linux)
@@ -46,18 +56,10 @@ jobs:
           cp README.md LICENSE THIRD-PARTY.md dist/truekeys/
           cp assets/kenney/License.txt dist/truekeys/Kenney-License.txt
           cp installer/target/x86_64-unknown-linux-gnu/release/truekeys dist/installer/
-          mkdir -p dist/asi && cp target/asi/x86_64-pc-windows-msvc/release/truekeys_runtime.dll dist/asi/truekeys.asi
-          sha256sum dist/asi/truekeys.asi
       - uses: actions/upload-artifact@v4
         with:
           name: truekeys
           path: dist/truekeys
-      # For hosts that run a native copy of the game and load mods (vodka-continued's Native renderer).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: truekeys-asi
-          path: dist/asi/truekeys.asi
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: installer-linux

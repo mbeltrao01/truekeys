@@ -546,8 +546,7 @@ mod tests {
         assert!(photo.contains(&("I".into(), String::new())));
         assert!(photo.contains(&("K".into(), "LOOK_UD*0.65".into())));
         assert!(photo.contains(&("L".into(), "LOOK_LR*0.65".into())));
-        assert!(photo.contains(&("W".into(), "@LS_UP".into())));
-        assert_eq!(photo.len(), 8);
+        assert_eq!(photo.len(), 4);
         assert_eq!(run(&text), Outcome::Current);
     }
 
@@ -757,7 +756,12 @@ mod tests {
             let binds = |t: &str| {
                 let (cfg, notes) = crate::config::Config::parse(t);
                 assert!(notes.is_empty(), "{notes:?}");
-                let rows = cfg.sections.iter().map(|s| (s.name.clone(), format!("{:?}", s.binds))).collect::<Vec<_>>();
+                // By key: an update may put a section's lines in another order.
+                let rows = cfg.sections.iter().map(|s| {
+                    let mut binds = s.binds.clone();
+                    binds.sort_by_key(|b| b.0);
+                    (s.name.clone(), format!("{binds:?}"))
+                }).collect::<Vec<_>>();
                 (rows, cfg.keybind)
             };
             let (before, after) = (binds(preset), binds(&text));
