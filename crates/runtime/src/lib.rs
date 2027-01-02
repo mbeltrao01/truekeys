@@ -77,7 +77,7 @@ pub extern "system" fn truekeys_start(image_base: usize) {
     #[cfg(feature = "asi")]
     {
         // SAFETY: the mapped supported image, before its entry point runs.
-        unsafe { take_controls_from_victory(image_base) };
+        unsafe { take_controls_from_host(image_base) };
         start_controls();
     }
 }
@@ -112,20 +112,25 @@ unsafe fn restore_host_prompts(base: usize) -> usize {
     restored
 }
 
-/// VIctory Bogdy 3.3 carries truekeys 0.6.2 of its own, and controls of its own. Both stay off when a
-/// mod has the controls, which it sees by the first bytes of two of the game's functions, looked at
-/// once its mods are loaded. truekeys redirects calls and leaves those bytes as they are, so two of
+/// VIctory Bogdy 3.3 and Suspect Native carry truekeys 0.6.2 of their own, and controls of their own. Both stay off when a
+/// mod has the controls, which they see by the first bytes of two of the game's functions, looked at
+/// once their mods are loaded. truekeys redirects calls and leaves those bytes as they are, so two of
 /// it would run: here the input step's function (whose call truekeys has) gets them changed.
 #[cfg(feature = "asi")]
-unsafe fn take_controls_from_victory(base: usize) {
+unsafe fn take_controls_from_host(base: usize) {
     const INPUT_STEP: u32 = 0x0223_2FF0;
     const HEAD: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x48];
-    if truekeys_host::sys::env_var("BOGDY_GAME_DIR").is_none() {
+    let here = |n| truekeys_host::sys::env_var(n).is_some();
+    let host = if here("SUSPECT_NATIVE_HOME") {
+        "Suspect Native"
+    } else if here("BOGDY_GAME_DIR") {
+        "VIctory Bogdy"
+    } else {
         return;
-    }
+    };
     match hook::mark(base, INPUT_STEP, &HEAD) {
-        Ok(()) => log::line(format_args!("VIctory Bogdy: its own controls (truekeys 0.6.2) are told that a mod has them")),
-        Err(e) => log::line(format_args!("VIctory Bogdy WARNING: its own controls may run beside these ({e})")),
+        Ok(()) => log::line(format_args!("{host}: its own controls (truekeys 0.6.2) are told that a mod has them")),
+        Err(e) => log::line(format_args!("{host} WARNING: its own controls may run beside these ({e})")),
     }
 }
 

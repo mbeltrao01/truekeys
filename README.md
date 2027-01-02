@@ -235,6 +235,12 @@ That renderer serves the game's input itself. The `.asi` reads the keys from Win
 gives the game none, and takes the controller where the host hands it over. Tried with
 vodka-continued 1.1.4-beta.3. To go back, delete `truekeys.asi` and set `Enabled = 1`.
 
+### Suspect Native
+
+The same file works in Suspect Native: close the game and the launcher, rename `truekeys.asi` to
+`truekeys.dll` and put it in `%LOCALAPPDATA%\Suspect\mods`. It tells Suspect's own truekeys (0.6.2)
+that a mod has the controls, so only one runs.
+
 ## Supported build
 
 | File | SHA-256 |

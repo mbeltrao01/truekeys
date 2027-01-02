@@ -168,12 +168,13 @@ fn find_game_dir() -> Vec<u16> {
     cands.into_iter().next().unwrap_or_default()
 }
 
-/// LMB 0.9.0 direct launch uses the explicit folder (VIctory Bogdy 3.3 names it its own way), then a UTF-8
+/// LMB 0.9.0 direct launch uses the explicit folder (VIctory Bogdy 3.3 and Suspect Native name it their own way), then a UTF-8
 /// record beside the executable. Leave ambiguous paths to ordinary discovery.
 #[cfg(feature = "larp-game-dir")]
 fn larp_game_dir() -> Option<Vec<u16>> {
     let exe = module_dir(SYS_GET_MODULE_FILE_NAME_W.get(), 0);
-    larp_folder(env_var("LARP_GAME_DIR").filter(|d| !d.is_empty()).or_else(|| env_var("BOGDY_GAME_DIR")), |name| {
+    let named = ["LARP_GAME_DIR", "BOGDY_GAME_DIR", "SUSPECT_NATIVE_GAME_DIR"].into_iter().find_map(|n| env_var(n).filter(|d| !d.is_empty()));
+    larp_folder(named, |name| {
         if exe.is_empty() || !exists(win::GET_FILE_ATTRIBUTES_EX_W.get(), &exe, name) {
             return None;
         }
